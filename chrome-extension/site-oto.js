@@ -344,6 +344,8 @@ export async function markSoldOto(data, opts = {}) {
       const pm = priceText.match(/([\d.,]+)\s*(triệu|tỷ)/i);
       let price = pm ? Number(pm[1].replace(",", ".").replace(/\.(?=\d{3})/g, "")) : 0;
       if (pm && /tỷ/i.test(pm[2])) price = Math.round(price * 1000);
+      const ty = priceText.match(/(\d+)\s*tỷ\s*(\d+)\s*triệu/i); // "1 tỷ 375 triệu"
+      if (ty) price = Number(ty[1]) * 1000 + Number(ty[2]);
       return { id, title, price };
     }).filter((x) => x.id);
 
