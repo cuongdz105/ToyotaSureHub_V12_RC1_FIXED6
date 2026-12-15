@@ -113,6 +113,11 @@ function SiteListingPanel({ car }) {
     reload();
   };
 
+  const handleRetry = async (listing) => {
+    await updateListingStatus(listing, "pending", "🔁 Ông bấm Thử lại");
+    reload();
+  };
+
   const handleConfirm = async (listing) => {
     await updateListingStatus(listing, "success", "✅ Ông xác nhận tin đã lên");
     reload();
@@ -221,6 +226,9 @@ function SiteListingPanel({ car }) {
                 {last && <div style={{ color: "#475569" }}>{last.message}</div>}
                 {listing.listing_url && <a href={listing.listing_url} target="_blank" rel="noreferrer">🔗 Xem tin</a>}
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {["failed", "manual_ready", "cancelled"].includes(listing.status) && (
+                    <button type="button" style={btn("#dbeafe", "#1e40af")} onClick={() => handleRetry(listing)}>🔁 Thử lại</button>
+                  )}
                   {listing.action !== "mark_sold" && ["pending", "review", "manual_ready"].includes(listing.status) && (
                     <button type="button" style={btn("#f1f5f9", "#334155")} onClick={() => handleCancel(listing)}>Huỷ</button>
                   )}

@@ -32,15 +32,22 @@ export async function fillBonbanh(data, images, opts = {}) {
       .trim();
   const $ = window.jQuery;
 
-  const form = document.getElementById("frm_postcar");
+  // Chờ form hiện (trang tải chậm) tối đa 15 giây
+  let form = document.getElementById("frm_postcar");
+  for (let i = 0; i < 30 && !form; i += 1) {
+    await sleep(500);
+    form = document.getElementById("frm_postcar");
+  }
   if (!form) {
-    if (/dang-nhap|login/i.test(location.href) || document.querySelector("input[type=password]")) {
-      return done(false, "login", "Chrome này chưa đăng nhập Bonbanh.");
+    const pageInfo = ` [trang: ${location.href} · "${document.title}"]`;
+    const loggedIn = /xin chào/i.test(document.body.innerText);
+    if (!loggedIn && (/dang-nhap|login/i.test(location.href) || [...document.querySelectorAll("input[type=password]")].some((i) => i.offsetParent !== null))) {
+      return done(false, "login", "Chrome này chưa đăng nhập Bonbanh." + pageInfo);
     }
     if (/het (luot|so luong |so )?tin|vuot qua (so|gioi han)|gioi han (so )?tin|khong the dang them|da dang du/.test(norm(document.body.innerText))) {
       return done(false, "quota", "Không đăng được do tài khoản Bonbanh đã hết tin đăng.");
     }
-    return done(false, "no_form", "Không thấy form đăng tin Bonbanh (web đổi giao diện?).");
+    return done(false, "no_form", "Không thấy form đăng tin Bonbanh." + pageInfo);
   }
 
   // Kiểm tra còn tin đăng không (My Bonbanh ghi "Tin xe được cấp còn: 11 tin")
