@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 
 import { addCar, updateCar } from "../services/carService";
+import { autoListNewCar, SITE_LABELS } from "../services/siteListingService";
 
 import { brands } from "../data/brands";
 import { colors } from "../data/colors";
@@ -20,6 +21,24 @@ function CarForm({ editCar }) {
 
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+
+  // 🌐 Tự đăng web rao vặt khi thêm xe (nhớ lựa chọn lần trước)
+  const readPref = (key, fallback) => {
+    try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+  };
+  const [autoSites, setAutoSites] = useState(() => readPref("tsh_autoSites", []));
+  const [autoMode, setAutoMode] = useState(() => readPref("tsh_autoSiteMode", "review"));
+  const toggleAutoSite = (site) => {
+    setAutoSites((prev) => {
+      const next = prev.includes(site) ? prev.filter((s) => s !== site) : [...prev, site];
+      try { localStorage.setItem("tsh_autoSites", JSON.stringify(next)); } catch { /* bỏ qua */ }
+      return next;
+    });
+  };
+  const changeAutoMode = (mode) => {
+    setAutoMode(mode);
+    try { localStorage.setItem("tsh_autoSiteMode", JSON.stringify(mode)); } catch { /* bỏ qua */ }
+  };
 
 
   // ==========================================
@@ -273,10 +292,16 @@ function CarForm({ editCar }) {
 
         try {
 
-          await addCar(car);
+          const created = await addCar(car);
+
+          let siteMsg = "";
+          if (autoSites.length && created?.id) {
+            const results = await autoListNewCar(created, autoSites, autoMode);
+            siteMsg = "\n\n🌐 Đăng web rao vặt:\n" + results.join("\n");
+          }
 
           alert(
-            "✅ Đã thêm xe vào Supabase"
+            "✅ Đã thêm xe vào Supabase" + siteMsg
           );
 
         } catch (error) {
@@ -992,6 +1017,39 @@ function CarForm({ editCar }) {
 
 
       {/* ========================================
+          🌐 TỰ ĐĂNG WEB RAO VẶT (chỉ khi thêm xe mới)
+      ======================================== */}
+
+      {!editCar && (
+        <div className="form-group" style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: 12 }}>
+          <label style={{ fontWeight: 700 }}>🌐 Tự đăng lên web khi lưu xe</label>
+          {["bonbanh", "otocomvn", "fb_marketplace"].map((site) => (
+            <label key={site} style={{ display: "block", margin: "6px 0", fontWeight: 400 }}>
+              <input type="checkbox" checked={autoSites.includes(site)} onChange={() => toggleAutoSite(site)} />{" "}
+              Đăng lên {SITE_LABELS[site]}
+            </label>
+          ))}
+          {autoSites.length > 0 && (
+            <div style={{ marginTop: 8, fontSize: 14 }}>
+              <label style={{ display: "block", fontWeight: 400 }}>
+                <input type="radio" checked={autoMode === "review"} onChange={() => changeAutoMode("review")} />{" "}
+                👀 Điền xong dừng lại cho ông bấm Đăng
+              </label>
+              <label style={{ display: "block", fontWeight: 400 }}>
+                <input type="radio" checked={autoMode === "auto"} onChange={() => changeAutoMode("auto")} />{" "}
+                🚀 Tự bấm Đăng luôn
+              </label>
+              <div style={{ color: "#64748b", marginTop: 4 }}>
+                Thông số web tự đoán theo dòng xe, AI viết mô tả. oto.com.vn dùng Tin VIP trước, hết VIP thì Tin thường.
+                Muốn sửa trước khi đăng thì bỏ tick, lưu xe xong vào trang xe → thẻ 🌐 Đăng web rao vặt.
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+
+      {/* ========================================
           SAVE
       ======================================== */}
 
@@ -1006,7 +1064,7 @@ function CarForm({ editCar }) {
         }}
       >
 
-        {saving ? "⏳ Đang lưu..." : "💾 Lưu xe"}
+        {saving ? (autoSites.length && !editCar ? "⏳ Đang lưu + tạo tin web..." : "⏳ Đang lưu...") : "💾 Lưu xe"}
 
       </button>
 

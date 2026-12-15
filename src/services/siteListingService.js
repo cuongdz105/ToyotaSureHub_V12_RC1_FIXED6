@@ -7,7 +7,7 @@
 import { supabase } from "../lib/supabase";
 import { runAI } from "../ai/engine/aiEngine";
 import { getAITaskConfig } from "../ai/engine/taskConfig";
-import { odoToKm, sanitizeListingDescription } from "../data/listingSpecs";
+import { odoToKm, sanitizeListingDescription, guessListingSpecs, buildListingDescription } from "../data/listingSpecs";
 
 export const SITE_LABELS = {
   bonbanh: "Bonbanh",
@@ -180,4 +180,30 @@ export async function queueMarkSold(carId) {
     console.warn("queueMarkSold:", error.message);
     return [];
   }
+}
+
+// Thêm xe mới có tick "Đăng lên ..." → tự tạo tin cho tiện ích
+// Thông số đoán theo dòng xe, mô tả nhờ AI viết (lỗi thì dùng mô tả mẫu).
+export async function autoListNewCar(car, sites = [], mode = "review") {
+  if (!sites.length) return [];
+  const specs = guessListingSpecs(car);
+  let description = "";
+  try {
+    description = await generateListingDescription(car, specs);
+  } catch (error) {
+    console.warn("AI mô tả lỗi, dùng mô tả mẫu:", error.message);
+  }
+  if (!description || description.length < 60) description = buildListingDescription(car, specs);
+
+  const form = { ...specs, description, titleSuffix: "Toyota Sure chính hãng, bảo hành", otoListingType: "vip_first" };
+  const results = [];
+  for (const site of sites) {
+    try {
+      await createSiteListing({ car, site, mode, form });
+      results.push(`✅ ${SITE_LABELS[site]}: đã gửi cho tiện ích`);
+    } catch (error) {
+      results.push(`❌ ${SITE_LABELS[site]}: ${error.message}`);
+    }
+  }
+  return results;
 }
