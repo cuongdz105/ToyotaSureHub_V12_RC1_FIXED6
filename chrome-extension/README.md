@@ -113,3 +113,10 @@ Dùng: trang xe → chỉnh thông số/mô tả → **📤 Gửi cho tiện íc
 - Chrome bật "🌐 Đăng tin web" phải đăng nhập **cả Bonbanh và oto.com.vn**, và tài khoản oto.com.vn đã có sẵn tên + SĐT người bán.
 - Tự chọn Hãng/Dòng/Năm/Phiên bản (không khớp thì "Phiên bản khác"), màu, hộp số, nhiên liệu, kiểu dáng, số chỗ, km, giá, tiêu đề phụ, mô tả, tối đa 20 ảnh.
 - Chế độ tự đăng: bấm "Tiếp tục" → chọn **Tin thường** (hoặc VIP nếu chọn trong app) → "Thanh toán".
+
+### Facebook Marketplace (cùng bản 1.3.0)
+- Hồ sơ Chrome bật "🌐 Đăng tin web" phải đăng nhập Facebook.
+- Tự thêm ảnh (tối đa 20), chọn Loại xe, Năm, gõ Hãng/Mẫu xe/Số km/Giá (VNĐ), Kiểu thân xe, Tình trạng (Xuất sắc), Nhiên liệu, Hộp số, Mô tả (kèm dòng ODO km).
+- Ô "Số dặm đã đi" điền số km (người Việt quen đọc km), mô tả có ghi rõ ODO km.
+- Chờ duyệt: dừng khi nút "Tiếp" sáng; Tự đăng: bấm "Tiếp" → "Đăng".
+- Xe đã bán: tiện ích mở trang "Bán hàng" Marketplace, ông bấm "Đánh dấu là đã bán".

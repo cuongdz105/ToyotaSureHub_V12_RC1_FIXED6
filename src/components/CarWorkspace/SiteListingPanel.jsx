@@ -1,5 +1,5 @@
 // ==========================================================
-// 🌐 ĐĂNG WEB RAO VẶT — Bonbanh, oto.com.vn (FB Marketplace sắp có)
+// 🌐 ĐĂNG WEB RAO VẶT — Bonbanh, oto.com.vn, Facebook Marketplace
 // ==========================================================
 // Ông chọn/sửa thông số + mô tả → bấm "Gửi cho tiện ích".
 // Tiện ích Chrome ở máy nhà tự mở trang, điền form, tải ảnh.
@@ -24,7 +24,7 @@ import {
 const SITES = [
   { key: "bonbanh", ready: true },
   { key: "otocomvn", ready: true },
-  { key: "fb_marketplace", ready: false },
+  { key: "fb_marketplace", ready: true },
 ];
 
 const box = { display: "grid", gap: 10 };
@@ -144,7 +144,7 @@ function SiteListingPanel({ car }) {
       </div>
 
       <div style={{ fontSize: 13, color: "#475569" }}>
-        {car.brand} {car.model} {car.version} · {car.year} · {odoToKm(car.odo).toLocaleString("vi-VN")} km · {car.price} triệu · {(car.images || []).length} ảnh (Bonbanh lấy 10 ảnh đầu, oto.com.vn 20 ảnh)
+        {car.brand} {car.model} {car.version} · {car.year} · {odoToKm(car.odo).toLocaleString("vi-VN")} km · {car.price} triệu · {(car.images || []).length} ảnh (Bonbanh 10 ảnh đầu, oto.com.vn & Marketplace 20 ảnh)
       </div>
 
       <div style={grid}>

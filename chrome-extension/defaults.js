@@ -28,4 +28,5 @@ export const DEFAULT_SETTINGS = {
   siteEnabled: false,
   site_bonbanh: true,
   site_otocomvn: true,
+  site_fb_marketplace: true,
 };

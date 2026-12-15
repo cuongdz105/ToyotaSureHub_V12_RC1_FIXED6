@@ -1,5 +1,5 @@
 // ==========================================================
-// 🌐 ĐĂNG WEB RAO VẶT — Bonbanh, oto.com.vn (FB Marketplace sắp có)
+// 🌐 ĐĂNG WEB RAO VẶT — Bonbanh, oto.com.vn, Facebook Marketplace
 // ==========================================================
 // Chạy độc lập với phần đăng Facebook (không cần đúng nick FB):
 //   1. Lấy job pending trong bảng site_listings
@@ -13,6 +13,7 @@
 import { rest, getSession } from "./supabase.js";
 import { fillBonbanh, readBonbanhResult, markSoldBonbanh } from "./site-bonbanh.js";
 import { fillOto, readOtoResult, markSoldOto } from "./site-oto.js";
+import { fillFbMarketplace, readFbMarketResult } from "./site-fb.js";
 
 const SITES = {
   bonbanh: {
@@ -34,6 +35,15 @@ const SITES = {
     maxImages: 20,
     fill: fillOto,
     read: readOtoResult,
+  },
+  fb_marketplace: {
+    label: "FB Marketplace",
+    url: "https://www.facebook.com/marketplace/create/vehicle",
+    manageUrl: "https://www.facebook.com/marketplace/you/selling",
+    formRe: /facebook\.com\/marketplace\/create/i,
+    maxImages: 20,
+    fill: fillFbMarketplace,
+    read: readFbMarketResult,
   },
 };
 
@@ -270,7 +280,9 @@ async function runMarkSold(job, site) {
 // thức dậy khi tab tải lại.
 
 chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
-  if (info.status !== "complete") return;
+  // Trang thường: chờ tải xong; Facebook (SPA) đổi link mà không tải lại → bắt cả info.url
+  if (info.status !== "complete" && !info.url) return;
+  if (info.url) await sleep(2500);
   const watch = await getWatch();
   const item = watch[tabId];
   if (!item) return;
