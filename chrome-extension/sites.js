@@ -142,7 +142,10 @@ async function runIn(tabId, func, args) {
 
 // ---------------- Vòng kiểm tra ----------------
 
+let manualRun = false;
+
 export async function siteTick(settings, { manual = false } = {}) {
+  manualRun = manual;
   const sites = enabledSites(settings);
   if (!sites.length) return { ok: false, reason: "Chưa bật đăng web rao vặt ở Chrome này." };
   if (!(await getSession())) return { ok: false, reason: "Tiện ích chưa đăng nhập ToyotaSureHub." };
@@ -202,7 +205,9 @@ async function runJob(job) {
   try {
     const images = await fetchImages(await imageUrlsOf(job), site.maxImages);
     if (!images.length) throw Object.assign(new Error("Xe chưa có ảnh."), { code: "no_image" });
-    opened = await openPage(site.url, false);
+    // Ông bấm "Lấy tin web ngay" → mở cửa sổ ra trước mặt cho ông xem
+    opened = await openPage(site.url, manualRun);
+    await log(`🌐 Đã mở cửa sổ ${site.label}, đang điền…`);
     result = await runIn(opened.tabId, site.fill, [job.payload || {}, images, { mode: job.mode }]);
     if (!result) result = { ok: false, code: "script", reason: "Script không trả kết quả.", steps: [] };
   } catch (error) {
@@ -231,7 +236,7 @@ async function runJob(job) {
   }
 
   await patchJob(job, { status: "review", error_reason: "", payload: { ...job.payload, lastSteps: steps } }, `👀 Đã điền xong form + ảnh${result.note ? ` (${result.note})` : ""} — chờ ông xem và bấm ${job.site === "otocomvn" ? "Thanh toán" : "Đăng tin"}`);
-  await chrome.windows.update(opened.windowId, { state: "normal" }).catch(() => {});
+  await chrome.windows.update(opened.windowId, { state: "normal", focused: true, drawAttention: true }).catch(() => {});
   notify(`Tin ${site.label} đã điền xong`, `${label}: ông mở cửa sổ ${site.label}, kiểm tra rồi bấm "Đăng tin".`);
   await log(`👀 ${label}: đã điền xong, chờ ông bấm Đăng tin`);
   return { ok: true, reason: `Đã điền xong tin ${site.label}, chờ ông bấm Đăng tin.` };
