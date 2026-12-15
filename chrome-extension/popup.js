@@ -88,6 +88,7 @@ async function fillForm() {
   NUM_FIELDS.forEach((key) => ($(key).value = s[key]));
   BOOL_FIELDS.forEach((key) => ($(key).checked = Boolean(s[key])));
   $("groupFallbackKeywords").value = s.groupFallbackKeywords || "";
+  $("siteEnabled").checked = Boolean(s.siteEnabled);
   updateGroupTotal();
 
   const session = await getSession();
@@ -266,7 +267,7 @@ $("enabled").addEventListener("change", async (event) => {
 });
 
 async function runAction(message, button, busyText) {
-  const buttons = ["runNow", "dryWall", "dryGroup"].map($);
+  const buttons = ["runNow", "dryWall", "dryGroup", "siteRun"].map($);
   buttons.forEach((b) => (b.disabled = true));
   const old = button.textContent;
   button.textContent = busyText;
@@ -286,6 +287,18 @@ async function runAction(message, button, busyText) {
 $("runNow").addEventListener("click", () => runAction({ type: "tsh-run-now" }, $("runNow"), "⏳ Đang đăng…"));
 $("dryWall").addEventListener("click", () => runAction({ type: "tsh-dry-run", kind: "profile" }, $("dryWall"), "⏳ Đang thử…"));
 $("dryGroup").addEventListener("click", () => runAction({ type: "tsh-dry-run", kind: "group" }, $("dryGroup"), "⏳ Đang thử…"));
+
+$("siteRun").addEventListener("click", () => runAction({ type: "tsh-site-run" }, $("siteRun"), "⏳ Đang điền…"));
+
+$("siteEnabled").addEventListener("change", async (event) => {
+  if (event.target.checked && !(await getSession())) {
+    event.target.checked = false;
+    setMsg("Ông đăng nhập ToyotaSureHub trong tiện ích trước đã.", "err");
+    return;
+  }
+  await saveSettings({ siteEnabled: event.target.checked });
+  setMsg(event.target.checked ? "Đã BẬT đăng tin Bonbanh ở Chrome này." : "Đã TẮT đăng tin Bonbanh.", event.target.checked ? "ok" : "");
+});
 
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.logs || changes.state) refreshStatus();

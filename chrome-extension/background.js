@@ -13,6 +13,7 @@
 import { rest, getSession } from "./supabase.js";
 import { postToFacebook } from "./poster.js";
 import { DEFAULT_SETTINGS } from "./defaults.js";
+import { siteTick } from "./sites.js";
 
 const ALARM = "tsh-tick";
 const MAX_ATTEMPTS = 2;               // Thử tối đa 2 lần rồi mới báo Thất bại
@@ -172,7 +173,12 @@ chrome.runtime.onStartup.addListener(async () => {
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === ALARM) tick({ manual: false }).catch((error) => log("Lỗi vòng kiểm tra: " + error.message, "error"));
+  if (alarm.name !== ALARM) return;
+  tick({ manual: false }).catch((error) => log("Lỗi vòng kiểm tra: " + error.message, "error"));
+  // 🌐 Web rao vặt chạy riêng, không cần nick Facebook / công tắc Facebook
+  getSettings()
+    .then((settings) => siteTick(settings))
+    .catch((error) => log("Lỗi vòng web rao vặt: " + error.message, "error"));
 });
 
 // ---------------- Tin nhắn từ popup ----------------
@@ -195,6 +201,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message?.type === "tsh-dry-run") {
     dryRun(message.kind || "profile").then(sendResponse, (error) => sendResponse({ ok: false, reason: error.message }));
+    return true;
+  }
+  if (message?.type === "tsh-site-run") {
+    getSettings()
+      .then((settings) => siteTick(settings, { manual: true }))
+      .then(sendResponse, (error) => sendResponse({ ok: false, reason: error.message }));
     return true;
   }
   if (message?.type === "tsh-status") {

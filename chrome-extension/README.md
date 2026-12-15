@@ -94,3 +94,17 @@ các nhóm có **dòng xe** trong tên (vd "camry"), thiếu thì dùng **từ k
 - Trước mỗi lần nhận job, nếu nick đang đăng nhập khác nick đã gắn → **tự tắt tự động đăng** và báo lỗi, không nhận job.
 - Job ghi thêm `payload.postedByFbUid` = UID thực sự đã đăng.
 - Sau khi cập nhật: mỗi hồ sơ Chrome phải mở tiện ích, chọn đúng tài khoản và bấm **Lưu cài đặt** một lần thì mới chạy lại.
+
+## 🌐 v1.3.0 — Đăng tin Bonbanh
+
+1. Supabase → SQL Editor → chạy file `supabase/migrations/20261215_site_listings.sql` (1 lần).
+2. Deploy webapp mới. Trang chi tiết xe có thêm thẻ **🌐 Đăng web rao vặt**.
+3. `chrome://extensions` → bấm ↻ tải lại tiện ích.
+4. Ở **1 hồ sơ Chrome đã đăng nhập Bonbanh**: mở tiện ích → tick **🌐 Đăng tin Bonbanh ở Chrome này**.
+   Công tắc này chạy riêng, không cần bật công tắc Facebook.
+
+Dùng: trang xe → chỉnh thông số/mô tả → **📤 Gửi cho tiện ích**. Trong 1–2 phút tiện ích mở Bonbanh,
+điền form, tải 10 ảnh đầu (tự thu nhỏ dưới 1800px).
+- Chế độ **👀 Điền xong dừng lại**: ông xem rồi tự bấm *Đăng tin*. Tiện ích thấy trang chuyển thì báo ✅ về app.
+- Chế độ **🚀 Tự bấm Đăng tin**: tiện ích tự bấm.
+- Đóng cửa sổ mà chưa đăng → tin chuyển 🟠 "ông kiểm tra"; nếu đã đăng thì bấm **Tin đã lên rồi** trong app.

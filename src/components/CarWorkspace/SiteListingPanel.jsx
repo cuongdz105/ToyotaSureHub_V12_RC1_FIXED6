@@ -1,0 +1,212 @@
+// ==========================================================
+// 🌐 ĐĂNG WEB RAO VẶT — Bonbanh (oto.com.vn, FB Marketplace sắp có)
+// ==========================================================
+// Ông chọn/sửa thông số + mô tả → bấm "Gửi cho tiện ích".
+// Tiện ích Chrome ở máy nhà tự mở trang, điền form, tải ảnh.
+// ==========================================================
+
+import { useEffect, useMemo, useState } from "react";
+import {
+  BONBANH_OPTIONS,
+  guessListingSpecs,
+  buildListingDescription,
+  odoToKm,
+} from "../../data/listingSpecs";
+import {
+  SITE_LABELS,
+  LISTING_STATUS,
+  getListingsForCar,
+  createSiteListing,
+  updateListingStatus,
+  generateListingDescription,
+} from "../../services/siteListingService";
+
+const SITES = [
+  { key: "bonbanh", ready: true },
+  { key: "otocomvn", ready: false },
+  { key: "fb_marketplace", ready: false },
+];
+
+const box = { display: "grid", gap: 10 };
+const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 };
+const labelStyle = { display: "grid", gap: 4, fontSize: 13, fontWeight: 600 };
+const inputStyle = { padding: "8px 10px", borderRadius: 8, border: "1px solid #cbd5e1", fontSize: 14, background: "#fff" };
+const btn = (bg, color = "#fff") => ({ padding: "10px 14px", borderRadius: 10, border: "none", background: bg, color, fontWeight: 700, cursor: "pointer", fontSize: 14 });
+
+function Select({ label, value, options, onChange }) {
+  return (
+    <label style={labelStyle}>
+      {label}
+      <select style={inputStyle} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">— Chọn —</option>
+        {options.map((option) => <option key={option} value={option}>{option}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function SiteListingPanel({ car }) {
+  const [site, setSite] = useState("bonbanh");
+  const guessed = useMemo(() => guessListingSpecs(car), [car]);
+  const [form, setForm] = useState(() => ({ ...guessed, description: buildListingDescription(car, guessed) }));
+  const [mode, setMode] = useState("review");
+  const [busy, setBusy] = useState("");
+  const [message, setMessage] = useState("");
+  const [listings, setListings] = useState([]);
+
+  const set = (key) => (value) => setForm((prev) => ({ ...prev, [key]: value }));
+
+  const reload = async () => {
+    try {
+      setListings(await getListingsForCar(car.id));
+    } catch (error) {
+      setMessage("⚠️ Chưa đọc được bảng site_listings: " + error.message + " (ông đã chạy file SQL 20261215_site_listings.sql chưa?)");
+    }
+  };
+
+  useEffect(() => {
+    reload();
+    const timer = setInterval(reload, 30000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [car.id]);
+
+  const handleAI = async () => {
+    setBusy("ai");
+    setMessage("");
+    try {
+      const text = await generateListingDescription(car, form);
+      if (text) setForm((prev) => ({ ...prev, description: text }));
+    } catch (error) {
+      setMessage("❌ AI lỗi: " + error.message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const handleSend = async () => {
+    setBusy("send");
+    setMessage("");
+    try {
+      await createSiteListing({ car, site, mode, form });
+      setMessage(`✅ Đã gửi. Tiện ích ở máy nhà sẽ ${mode === "auto" ? "tự đăng" : "điền xong rồi chờ ông bấm Đăng"} trong vòng 1–2 phút (khi máy đang bật).`);
+      await reload();
+    } catch (error) {
+      setMessage("❌ " + error.message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const handleCancel = async (listing) => {
+    if (!window.confirm("Huỷ tin này?")) return;
+    await updateListingStatus(listing, "cancelled", "⛔ Ông huỷ trên ToyotaSureHub");
+    reload();
+  };
+
+  const handleConfirm = async (listing) => {
+    await updateListingStatus(listing, "success", "✅ Ông xác nhận tin đã lên");
+    reload();
+  };
+
+  const descLength = form.description.length;
+
+  return (
+    <div style={box}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {SITES.map(({ key, ready }) => (
+          <button
+            key={key}
+            type="button"
+            disabled={!ready}
+            onClick={() => setSite(key)}
+            style={{
+              ...btn(site === key ? "#e60023" : "#f1f5f9", site === key ? "#fff" : "#334155"),
+              opacity: ready ? 1 : 0.5,
+              cursor: ready ? "pointer" : "not-allowed",
+            }}
+          >
+            {SITE_LABELS[key]}{ready ? "" : " (sắp có)"}
+          </button>
+        ))}
+      </div>
+
+      <div style={{ fontSize: 13, color: "#475569" }}>
+        {car.brand} {car.model} {car.version} · {car.year} · {odoToKm(car.odo).toLocaleString("vi-VN")} km · {car.price} triệu · {(car.images || []).length} ảnh (Bonbanh lấy 10 ảnh đầu)
+      </div>
+
+      <div style={grid}>
+        <Select label="Kiểu dáng" value={form.body} options={BONBANH_OPTIONS.body} onChange={set("body")} />
+        <Select label="Xuất xứ" value={form.origin} options={BONBANH_OPTIONS.origin} onChange={set("origin")} />
+        <Select label="Hộp số" value={form.gearbox} options={BONBANH_OPTIONS.gearbox} onChange={set("gearbox")} />
+        <Select label="Nhiên liệu" value={form.fuel} options={BONBANH_OPTIONS.fuel} onChange={set("fuel")} />
+        <Select label="Dẫn động" value={form.drive} options={BONBANH_OPTIONS.drive} onChange={set("drive")} />
+        <label style={labelStyle}>
+          Số chỗ
+          <input style={inputStyle} type="number" min="2" max="50" value={form.seats} onChange={(e) => set("seats")(e.target.value)} />
+        </label>
+        <Select label="Màu ngoại thất" value={form.color} options={BONBANH_OPTIONS.color} onChange={set("color")} />
+        <Select label="Màu nội thất" value={form.interiorColor} options={BONBANH_OPTIONS.color} onChange={set("interiorColor")} />
+      </div>
+
+      <label style={labelStyle}>
+        <span>
+          Mô tả <span style={{ fontWeight: 400, color: descLength < 60 || descLength > 1600 ? "#dc2626" : "#64748b" }}>({descLength}/1600 ký tự, tối thiểu 60 · không ghi SĐT, không ghi giá)</span>
+        </span>
+        <textarea style={{ ...inputStyle, minHeight: 180, fontFamily: "inherit" }} value={form.description} onChange={(e) => set("description")(e.target.value)} />
+      </label>
+
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button type="button" style={btn("#7c3aed")} disabled={busy === "ai"} onClick={handleAI}>
+          {busy === "ai" ? "⏳ AI đang viết..." : "🤖 AI viết lại mô tả"}
+        </button>
+        <button type="button" style={btn("#e2e8f0", "#334155")} onClick={() => setForm((prev) => ({ ...prev, description: buildListingDescription(car, prev) }))}>
+          ↺ Mô tả mẫu
+        </button>
+      </div>
+
+      <div style={{ display: "grid", gap: 6, fontSize: 14 }}>
+        <label><input type="radio" checked={mode === "review"} onChange={() => setMode("review")} /> 👀 Điền xong <b>dừng lại</b> cho ông xem rồi tự bấm Đăng tin (nên dùng lúc đầu)</label>
+        <label><input type="radio" checked={mode === "auto"} onChange={() => setMode("auto")} /> 🚀 Tự bấm Đăng tin luôn</label>
+      </div>
+
+      <button type="button" style={btn("#16a34a")} disabled={busy === "send"} onClick={handleSend}>
+        {busy === "send" ? "⏳ Đang gửi..." : `📤 Gửi cho tiện ích đăng ${SITE_LABELS[site]}`}
+      </button>
+
+      {message && <div style={{ fontSize: 14, padding: 10, borderRadius: 8, background: "#f8fafc" }}>{message}</div>}
+
+      {listings.length > 0 && (
+        <div style={{ display: "grid", gap: 8 }}>
+          <b style={{ fontSize: 14 }}>Lịch sử đăng web</b>
+          {listings.map((listing) => {
+            const st = LISTING_STATUS[listing.status] || { label: listing.status, color: "#334155" };
+            const last = (listing.logs || []).slice(-1)[0];
+            return (
+              <div key={listing.id} style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: 10, fontSize: 13, display: "grid", gap: 4 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                  <b>{SITE_LABELS[listing.site]}</b>
+                  <span style={{ color: st.color, fontWeight: 700 }}>{st.label}</span>
+                </div>
+                <div style={{ color: "#64748b" }}>{new Date(listing.created_at).toLocaleString("vi-VN")}</div>
+                {listing.error_reason && <div style={{ color: "#dc2626" }}>{listing.error_reason}</div>}
+                {last && <div style={{ color: "#475569" }}>{last.message}</div>}
+                {listing.listing_url && <a href={listing.listing_url} target="_blank" rel="noreferrer">🔗 Xem tin</a>}
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {["pending", "review", "manual_ready"].includes(listing.status) && (
+                    <button type="button" style={btn("#f1f5f9", "#334155")} onClick={() => handleCancel(listing)}>Huỷ</button>
+                  )}
+                  {["review", "manual_ready"].includes(listing.status) && (
+                    <button type="button" style={btn("#dcfce7", "#166534")} onClick={() => handleConfirm(listing)}>Tin đã lên rồi</button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default SiteListingPanel;

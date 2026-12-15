@@ -1,0 +1,269 @@
+// ==========================================================
+// 🌐 ĐĂNG WEB RAO VẶT — Bonbanh (oto.com.vn, FB Marketplace sắp có)
+// ==========================================================
+// Chạy độc lập với phần đăng Facebook (không cần đúng nick FB):
+//   1. Lấy job pending trong bảng site_listings
+//   2. Mở trang đăng tin, điền form + tải ảnh
+//   3. mode review → dừng, báo ông bấm "Đăng tin"; tiện ích canh tab,
+//      thấy trang chuyển sau khi bấm thì tự báo "Đã đăng" về app
+//      mode auto   → tự bấm "Đăng tin" rồi đọc kết quả
+// Chỉ bật ở hồ sơ Chrome đã đăng nhập Bonbanh (Cài đặt → 🌐 Web rao vặt).
+// ==========================================================
+
+import { rest, getSession } from "./supabase.js";
+import { fillBonbanh, readBonbanhResult } from "./site-bonbanh.js";
+
+const SITES = {
+  bonbanh: {
+    label: "Bonbanh",
+    url: "https://bonbanh.com/dang-tin-ban-xe",
+    formRe: /bonbanh\.com\/dang-tin-ban-xe/i,
+    maxImages: 10,
+    fill: fillBonbanh,
+    read: readBonbanhResult,
+  },
+};
+
+const STUCK_MIN = 15;
+const WATCH_KEY = "siteWatch"; // { [tabId]: { jobId, site, windowId, submittedAt } }
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function log(message, level = "info") {
+  const { logs = [] } = await chrome.storage.local.get("logs");
+  logs.unshift({ at: new Date().toISOString(), level, message });
+  await chrome.storage.local.set({ logs: logs.slice(0, 80) });
+  console[level === "error" ? "error" : "log"]("[TSH Web]", message);
+}
+
+function notify(title, message) {
+  try {
+    chrome.notifications.create({ type: "basic", iconUrl: "icons/icon128.png", title, message, priority: 2 });
+  } catch { /* bỏ qua */ }
+}
+
+const withLog = (job, message) => [...(job.logs || []), { at: new Date().toISOString(), message }];
+
+async function patchJob(job, patch, message) {
+  const body = { ...patch, updated_at: new Date().toISOString() };
+  if (message) body.logs = withLog(job, message);
+  const rows = await rest("PATCH", `site_listings?id=eq.${job.id}`, body);
+  return rows?.[0] || { ...job, ...body };
+}
+
+async function getWatch() {
+  const { [WATCH_KEY]: watch = {} } = await chrome.storage.local.get(WATCH_KEY);
+  return watch;
+}
+async function setWatch(watch) {
+  await chrome.storage.local.set({ [WATCH_KEY]: watch });
+}
+
+export function enabledSites(settings) {
+  if (!settings.siteEnabled) return [];
+  return Object.keys(SITES).filter((key) => settings[`site_${key}`] !== false);
+}
+
+// ---------------- Ảnh ----------------
+
+async function fetchImages(urls, max) {
+  const result = [];
+  for (const [index, url] of urls.slice(0, max).entries()) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`Không tải được ảnh ${index + 1} (${res.status})`);
+    const blob = await res.blob();
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    result.push({ b64: btoa(binary), type: blob.type || "image/jpeg" });
+  }
+  return result;
+}
+
+async function imageUrlsOf(job) {
+  const saved = (job.payload?.imageUrls || []).filter((u) => /^https?:\/\//.test(u || ""));
+  if (saved.length) return saved;
+  const rows = await rest("GET", `car_images?select=public_url&car_id=eq.${job.car_id}&order=sort_order.asc`);
+  return (rows || []).map((r) => r.public_url).filter(Boolean);
+}
+
+// ---------------- Mở tab ----------------
+
+async function openPage(url, focused) {
+  const win = await chrome.windows.create({ url, focused, type: "normal", width: 1280, height: 950 });
+  const tabId = win.tabs[0].id;
+  await waitComplete(tabId, 45000);
+  await sleep(2500);
+  return { windowId: win.id, tabId };
+}
+
+function waitComplete(tabId, ms) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(listener);
+      resolve();
+    }
+    function listener(id, info) {
+      if (id === tabId && info.status === "complete") done();
+    }
+    chrome.tabs.onUpdated.addListener(listener);
+  });
+}
+
+async function runIn(tabId, func, args) {
+  const [first] = await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func, args });
+  return first?.result;
+}
+
+// ---------------- Vòng kiểm tra ----------------
+
+export async function siteTick(settings, { manual = false } = {}) {
+  const sites = enabledSites(settings);
+  if (!sites.length) return { ok: false, reason: "Chưa bật đăng web rao vặt ở Chrome này." };
+  if (!(await getSession())) return { ok: false, reason: "Tiện ích chưa đăng nhập ToyotaSureHub." };
+
+  const { state = {} } = await chrome.storage.local.get("state");
+  if (state.siteBusySince && Date.now() - state.siteBusySince < 10 * 60000) return { ok: false, reason: "Đang điền 1 tin web khác." };
+
+  const hour = new Date().getHours();
+  if (!manual && (hour < settings.activeFrom || hour >= settings.activeTo)) return { ok: false, reason: "Ngoài giờ hoạt động." };
+
+  await recoverStuck();
+
+  const rows = await rest(
+    "GET",
+    `site_listings?select=*&status=eq.pending&site=in.(${sites.join(",")})&order=created_at.asc&limit=3`
+  );
+  for (const row of rows || []) {
+    const claimed = await rest("PATCH", `site_listings?id=eq.${row.id}&status=eq.pending`, {
+      status: "processing",
+      attempts: (Number(row.attempts) || 0) + 1,
+      updated_at: new Date().toISOString(),
+      logs: withLog(row, "🤖 Tiện ích Chrome nhận tin"),
+    });
+    if (!Array.isArray(claimed) || !claimed.length) continue;
+
+    await setBusy(Date.now());
+    try {
+      return await runJob(claimed[0]);
+    } finally {
+      await setBusy(null);
+    }
+  }
+  return { ok: false, reason: "Không có tin web nào đang chờ." };
+}
+
+async function setBusy(value) {
+  const { state = {} } = await chrome.storage.local.get("state");
+  await chrome.storage.local.set({ state: { ...state, siteBusySince: value } });
+}
+
+async function recoverStuck() {
+  const cutoff = new Date(Date.now() - STUCK_MIN * 60000).toISOString();
+  const rows = await rest("GET", `site_listings?select=*&status=eq.processing&updated_at=lt.${encodeURIComponent(cutoff)}&limit=10`);
+  for (const row of rows || []) {
+    await patchJob(row, { status: "manual_ready", error_reason: "Tiện ích bị gián đoạn khi đang điền form." }, "⚠️ Bị gián đoạn — ông kiểm tra xem tin đã lên chưa");
+  }
+}
+
+async function runJob(job) {
+  const site = SITES[job.site];
+  const label = `${site.label} · ${job.payload?.model || ""} ${job.payload?.year || ""}`;
+  await log(`🌐 Bắt đầu điền tin ${label}`);
+
+  let opened = null;
+  let result;
+  try {
+    const images = await fetchImages(await imageUrlsOf(job), site.maxImages);
+    if (!images.length) throw Object.assign(new Error("Xe chưa có ảnh."), { code: "no_image" });
+    opened = await openPage(site.url, false);
+    result = await runIn(opened.tabId, site.fill, [job.payload || {}, images, { mode: job.mode }]);
+    if (!result) result = { ok: false, code: "script", reason: "Script không trả kết quả.", steps: [] };
+  } catch (error) {
+    result = { ok: false, code: error.code || "extension", reason: error.message, steps: [] };
+  }
+  const steps = (result.steps || []).slice(-25);
+
+  if (!result.ok) {
+    await patchJob(job, { status: "failed", error_reason: result.reason, payload: { ...job.payload, lastSteps: steps } }, `❌ ${result.reason}`);
+    await log(`❌ ${label}: ${result.reason}`, "error");
+    notify(`ToyotaSureHub: lỗi đăng ${site.label}`, result.reason);
+    // Lỗi đăng nhập / thiếu ô thì giữ cửa sổ cho ông xem; lỗi khác cũng giữ
+    return { ok: false, reason: result.reason };
+  }
+
+  // Canh tab: ông bấm Đăng tin (review) hoặc tiện ích vừa bấm (auto)
+  const watch = await getWatch();
+  watch[opened.tabId] = { jobId: job.id, site: job.site, windowId: opened.windowId, submittedAt: result.submitted ? Date.now() : null };
+  await setWatch(watch);
+
+  if (result.submitted) {
+    await patchJob(job, { payload: { ...job.payload, lastSteps: steps } }, '🚀 Tiện ích đã bấm "Đăng tin", đang chờ kết quả');
+    await log(`🚀 ${label}: đã bấm Đăng tin`);
+    // onUpdated (bên dưới) sẽ đọc kết quả khi trang tải xong
+    return { ok: true, reason: `Đã bấm Đăng tin ${site.label}.` };
+  }
+
+  await patchJob(job, { status: "review", error_reason: "", payload: { ...job.payload, lastSteps: steps } }, "👀 Đã điền xong form + ảnh — chờ ông xem và bấm Đăng tin");
+  await chrome.windows.update(opened.windowId, { state: "normal" }).catch(() => {});
+  notify(`Tin ${site.label} đã điền xong`, `${label}: ông mở cửa sổ ${site.label}, kiểm tra rồi bấm "Đăng tin".`);
+  await log(`👀 ${label}: đã điền xong, chờ ông bấm Đăng tin`);
+  return { ok: true, reason: `Đã điền xong tin ${site.label}, chờ ông bấm Đăng tin.` };
+}
+
+// ---------------- Canh tab sau khi bấm Đăng tin ----------------
+// Đăng ký ở cấp trên cùng (background.js import file này) để service worker
+// thức dậy khi tab tải lại.
+
+chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
+  if (info.status !== "complete") return;
+  const watch = await getWatch();
+  const item = watch[tabId];
+  if (!item) return;
+  const site = SITES[item.site];
+  if (!site) return;
+
+  let read;
+  try {
+    read = await runIn(tabId, site.read, []);
+  } catch {
+    return;
+  }
+  // Trang vẫn còn form: chưa bấm, hoặc bấm mà web báo lỗi → canh tiếp
+  if (read?.hasForm && site.formRe.test(read.url || tab.url || "")) {
+    if (read.alertText && item.submittedAt) {
+      const job = (await rest("GET", `site_listings?select=*&id=eq.${item.jobId}`))?.[0];
+      if (job) await patchJob(job, { status: "review", error_reason: read.alertText }, `⚠️ ${site.label} báo: ${read.alertText} — ông sửa trên form rồi bấm Đăng tin lại`);
+      notify(`${site.label} chưa nhận tin`, read.alertText);
+    }
+    return;
+  }
+
+  delete watch[tabId];
+  await setWatch(watch);
+  const job = (await rest("GET", `site_listings?select=*&id=eq.${item.jobId}`))?.[0];
+  if (!job || job.status === "success" || job.status === "cancelled") return;
+  await patchJob(
+    job,
+    { status: "success", error_reason: "", listing_url: read?.link || read?.url || tab.url || "", posted_at: new Date().toISOString() },
+    `✅ Đã gửi tin lên ${site.label}${read?.link ? "" : " (Bonbanh duyệt tin xong mới hiện trên web)"}`
+  );
+  await log(`✅ Đã đăng tin ${site.label}`);
+  notify(`Đã đăng tin ${site.label}`, "Tin đã gửi, chờ Bonbanh duyệt.");
+});
+
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const watch = await getWatch();
+  const item = watch[tabId];
+  if (!item) return;
+  delete watch[tabId];
+  await setWatch(watch);
+  try {
+    const job = (await rest("GET", `site_listings?select=*&id=eq.${item.jobId}`))?.[0];
+    if (job && ["review", "processing"].includes(job.status)) {
+      await patchJob(job, { status: "manual_ready" }, "⚠️ Cửa sổ bị đóng trước khi đăng — nếu ông đã đăng thì bấm \"Tin đã lên rồi\"");
+    }
+  } catch { /* bỏ qua */ }
+});

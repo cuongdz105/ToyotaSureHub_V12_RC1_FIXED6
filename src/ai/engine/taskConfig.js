@@ -36,6 +36,9 @@ export const AI_TASK_CONFIG = {
 
     "thumbnail": { model: "gpt-5.6-luna", maxTokens: 300 },
 
+    // Mô tả tin đăng Bonbanh / oto.com.vn — ngắn, model rẻ
+    "listing-description": { model: "gpt-5.6-luna", maxTokens: 700 },
+
     // Phân tích văn phong từ bài mẫu — cần hiểu sâu, giữ model tốt nhất
     "style-analysis": { model: "gpt-5.6-sol", maxTokens: 1500 },
 
