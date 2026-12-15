@@ -43,6 +43,17 @@ export async function fillBonbanh(data, images, opts = {}) {
     return done(false, "no_form", "Không thấy form đăng tin Bonbanh (web đổi giao diện?).");
   }
 
+  // Kiểm tra còn tin đăng không (My Bonbanh ghi "Tin xe được cấp còn: 11 tin")
+  try {
+    const html = await (await fetch("/my-bonbanh", { credentials: "include" })).text();
+    const text = new DOMParser().parseFromString(html, "text/html").body.textContent.replace(/\s+/g, " ");
+    const m = text.match(/được cấp còn:?\s*(\d+)\s*tin/i);
+    if (m) {
+      step(`Tài khoản còn ${m[1]} tin`);
+      if (Number(m[1]) <= 0) return done(false, "quota", "Không đăng được do tài khoản Bonbanh đã hết tin đăng (còn 0 tin).");
+    }
+  } catch { /* không đọc được thì cứ đăng */ }
+
   const fire = (el) => {
     if ($) $(el).trigger("change");
     else el.dispatchEvent(new Event("change", { bubbles: true }));
