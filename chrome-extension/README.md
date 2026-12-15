@@ -108,3 +108,8 @@ Dùng: trang xe → chỉnh thông số/mô tả → **📤 Gửi cho tiện íc
 - Chế độ **👀 Điền xong dừng lại**: ông xem rồi tự bấm *Đăng tin*. Tiện ích thấy trang chuyển thì báo ✅ về app.
 - Chế độ **🚀 Tự bấm Đăng tin**: tiện ích tự bấm.
 - Đóng cửa sổ mà chưa đăng → tin chuyển 🟠 "ông kiểm tra"; nếu đã đăng thì bấm **Tin đã lên rồi** trong app.
+
+### oto.com.vn (cùng bản 1.3.0)
+- Chrome bật "🌐 Đăng tin web" phải đăng nhập **cả Bonbanh và oto.com.vn**, và tài khoản oto.com.vn đã có sẵn tên + SĐT người bán.
+- Tự chọn Hãng/Dòng/Năm/Phiên bản (không khớp thì "Phiên bản khác"), màu, hộp số, nhiên liệu, kiểu dáng, số chỗ, km, giá, tiêu đề phụ, mô tả, tối đa 20 ảnh.
+- Chế độ tự đăng: bấm "Tiếp tục" → chọn **Tin thường** (hoặc VIP nếu chọn trong app) → "Thanh toán".

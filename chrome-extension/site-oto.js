@@ -1,0 +1,283 @@
+// ==========================================================
+// ĐIỀN FORM OTO.COM.VN — chạy BÊN TRONG tab oto.com.vn/dang-tin-ban-xe
+// ==========================================================
+// Bơm bằng chrome.scripting.executeScript (world MAIN) → PHẢI tự chứa mọi thứ.
+//
+// Cấu trúc đã dò ngày 15/12/2026:
+//   - Các ô txtMake / txtModel / txtYear / txtModelDetail / txtExteriorColor /
+//     txtTransmission / txtBodyType / txtSeat là ô chữ, bấm vào bật khung
+//     (#popup-make, #popup-model, ...) có danh sách .item để bấm chọn
+//   - Hộp số + nhiên liệu chung 1 khung (#popup-gear-box), là radio
+//     name=transmission (gear1 sàn, gear2 tự động) và name=fuelType
+//   - Xe cũ/mới: radio name=secondHand; Trong nước/Nhập khẩu: name=madeIn
+//   - Ảnh: input.fileupload (ẩn) trong ul#uploadimage, tối đa 25 ảnh
+//   - Nút "Tiếp tục" (#btnNext) → khung "Chọn loại tin đăng"
+//     (Tin thường / Tin VIP...) → "Thanh toán"
+// ==========================================================
+
+export async function fillOto(data, images, opts = {}) {
+  const steps = [];
+  const step = (m) => steps.push(`${new Date().toLocaleTimeString("vi-VN")} ${m}`);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const done = (ok, code, reason, extra = {}) => {
+    step(ok ? "✅ Xong" : `❌ ${reason}`);
+    return { ok, code, reason: reason || "", steps, url: location.href, ...extra };
+  };
+  const norm = (t) =>
+    String(t || "")
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "d")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
+  const vis = (el) => el && el.offsetParent !== null;
+  const textOf = (el) => (el?.getAttribute?.("data-makename") || el?.getAttribute?.("data-modelname") || el?.getAttribute?.("data-modeldetailname") || el?.getAttribute?.("data-text") || el?.innerText || el?.textContent || "").trim();
+
+  if (!document.getElementById("txtMake")) {
+    if (/dang-nhap|login/i.test(location.href) || document.querySelector("input[type=password]")) {
+      return done(false, "login", "Chrome này chưa đăng nhập oto.com.vn.");
+    }
+    return done(false, "no_form", "Không thấy form đăng tin oto.com.vn.");
+  }
+
+  const closePopups = async () => {
+    for (const btn of document.querySelectorAll(".popup-form .btn-close")) if (vis(btn)) btn.click();
+    await sleep(400);
+  };
+
+  const visiblePopup = () => [...document.querySelectorAll(".popup-form")].find((p) => p.style.display !== "none" && vis(p.querySelector(".modal-dialog") || p));
+
+  // Chọn mục khớp chữ nhất trong danh sách
+  const bestItem = (items, label, special = []) => {
+    const want = norm(label);
+    for (const [re, target] of special) {
+      if (re.test(want)) {
+        const hit = items.find((el) => norm(textOf(el)) === target);
+        if (hit) return hit;
+      }
+    }
+    let best = null;
+    let score = 0;
+    for (const el of items) {
+      const t = norm(textOf(el));
+      if (!t) continue;
+      let s = 0;
+      if (t === want) s = 1000;
+      else if (want.includes(t)) s = 100 + t.length;
+      else if (t.includes(want)) s = 50 - (t.length - want.length);
+      if (s > score) { score = s; best = el; }
+    }
+    return best;
+  };
+
+  const missing = [];
+
+  // Mở khung của 1 ô, bấm mục khớp, rồi đóng khung (nếu nó tự nhảy sang bước kế tiếp thì cũng đóng)
+  const pick = async (inputId, label, { name, selector, special = [], required = true, waitItems = 1 } = {}) => {
+    if (label === undefined || label === null || label === "") {
+      if (required) missing.push(name);
+      return false;
+    }
+    const input = document.getElementById(inputId);
+    if (!input) { if (required) missing.push(name); return false; }
+    await closePopups();
+    input.click();
+    let items = [];
+    for (let i = 0; i < 40; i += 1) {
+      await sleep(250);
+      const pop = visiblePopup();
+      items = pop ? [...pop.querySelectorAll(selector)].filter(vis) : [];
+      if (items.length >= waitItems) break;
+    }
+    const hit = bestItem(items, String(label), special);
+    if (!hit) {
+      step(`⚠️ ${name}: không thấy "${label}"`);
+      if (required) missing.push(`${name} "${label}"`);
+      await closePopups();
+      return false;
+    }
+    (hit.querySelector(".item") || hit).click();
+    await sleep(900);
+    step(`${name}: ${textOf(hit)}`);
+    await closePopups();
+    return true;
+  };
+
+  const clickRadio = (name, id) => {
+    const radio = document.querySelector(`input[type=radio][name="${name}"][id="${id}"]`);
+    if (!radio) return false;
+    const lab = radio.id ? radio.parentElement?.querySelector(`label[for="${radio.id}"]`) : null;
+    (lab || radio).click();
+    radio.checked = true;
+    radio.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  };
+
+  const type = (id, value) => {
+    const el = document.getElementById(id);
+    if (!el || value === undefined || value === null || value === "") return false;
+    el.focus();
+    el.value = String(value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    el.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+    el.blur();
+    return true;
+  };
+
+  // ---------- Đổi chữ (theo Bonbanh) sang chữ của oto.com.vn ----------
+  const bodyMap = { crossover: "CUV", "van/minivan": "MPV", "truck/pickup": "Pick-up Truck/ Xe bán tải", wagon: "Kiểu dáng khác", "convertible/cabriolet": "Convertible" };
+  const body = bodyMap[norm(data.body)] || data.body;
+  const gearId = norm(data.gearbox).includes("tay") || norm(data.gearbox).includes("san") ? "gear1" : "gear2";
+  const fuelN = norm(data.fuel);
+  const fuelId = fuelN.includes("dau") || fuelN.includes("diesel") ? "fuel2" : fuelN.includes("dien") ? "fuel3" : fuelN.includes("hybrid") ? "fuel4" : fuelN.includes("khac") ? "fuel5" : "fuel1";
+  const colorMap = { xanh: "Xanh", "mau khac": "Khác", "nhieu mau": "Khác" };
+  const color = colorMap[norm(data.color)] || data.color;
+
+  // ---------- 1. Thông số ----------
+  try {
+    await pick("txtMake", data.brand || "Toyota", { name: "Hãng", selector: "[data-makename]", waitItems: 3 });
+    await pick("txtModel", data.model, {
+      name: "Dòng xe",
+      selector: "[data-modelname]",
+      waitItems: 3,
+      special: [[/prado/, "land cruiser prado"], [/yaris cross/, "yaris cross"], [/corolla cross|^cross$/, "corolla cross"], [/altis/, "corolla altis"]],
+    });
+    await pick("txtYear", String(data.year || ""), { name: "Năm SX", selector: "#list-years .item", waitItems: 3 });
+    // Phiên bản: khớp thì chọn, không khớp thì "Phiên bản khác"
+    const okVersion = data.version
+      ? await pick("txtModelDetail", data.version, { name: "Phiên bản", selector: "[data-modeldetailname]", required: false, waitItems: 1 })
+      : false;
+    if (!okVersion) await pick("txtModelDetail", "Phiên bản khác", { name: "Phiên bản", selector: "[data-modeldetailname]", required: false });
+
+    clickRadio("secondHand", "secondHandold");
+    clickRadio("madeIn", /lap rap|trong nuoc/.test(norm(data.origin)) ? "domestic" : "imported");
+    type("txtNumOfKm", data.km);
+
+    await pick("txtExteriorColor", color, { name: "Màu xe", selector: "#list-exterior-color .item", waitItems: 3 });
+
+    // Hộp số + nhiên liệu (radio trong khung #popup-gear-box)
+    await closePopups();
+    document.getElementById("txtTransmission")?.click();
+    await sleep(1000);
+    const gearOk = clickRadio("transmission", gearId);
+    const fuelOk = clickRadio("fuelType", fuelId);
+    step(`Hộp số/nhiên liệu: ${gearOk ? gearId : "?"} / ${fuelOk ? fuelId : "?"}`);
+    const next = [...(visiblePopup()?.querySelectorAll("button.btn-next") || [])].find(vis);
+    if (next) { next.click(); await sleep(900); }
+    await closePopups();
+    if (!gearOk || !fuelOk) missing.push("Hộp số/nhiên liệu");
+
+    await pick("txtBodyType", body, { name: "Kiểu dáng", selector: "[data-text], [data-modeldetailname]", waitItems: 3 });
+    if (data.seats) {
+      await pick("txtSeat", `${data.seats} chỗ`, { name: "Số chỗ", selector: "label, .item, li", waitItems: 3 });
+    }
+
+    type("txtPrice", data.price);
+    type("txtTitle", data.titleSuffix || "Toyota Sure chính hãng");
+    type("txtDescription", data.description);
+    step("Đã điền giá, tiêu đề, mô tả");
+  } catch (error) {
+    return done(false, "fill", "Lỗi khi điền form: " + error.message);
+  }
+
+  if (!data.price) missing.push("Giá");
+  for (const [id, label] of [["txtFullName", "Tên người bán"], ["txtMobile1", "SĐT người bán"]]) {
+    if (!String(document.getElementById(id)?.value || "").trim()) missing.push(`${label} (ông điền 1 lần trong tài khoản oto.com.vn)`);
+  }
+  if (missing.length) return done(false, "missing", "Thiếu/không khớp: " + missing.join(", "));
+
+  // ---------- 2. Ảnh ----------
+  try {
+    const input = document.querySelector("#uploadimage input[type=file], input.fileupload[type=file]");
+    if (!input) return done(false, "no_upload", "Không thấy ô tải ảnh.");
+    const before = document.querySelectorAll("#uploadimage li.upload-item").length;
+    if (before > 0) step(`⚠️ Trang đã có sẵn ${before} ảnh cũ`);
+
+    const toFile = (img, index) =>
+      new Promise((resolve, reject) => {
+        const bin = atob(img.b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+        const url = URL.createObjectURL(new Blob([bytes], { type: img.type || "image/jpeg" }));
+        const pic = new Image();
+        pic.onload = () => {
+          const k = Math.min(1, 1920 / Math.max(pic.width, pic.height));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(pic.width * k);
+          canvas.height = Math.round(pic.height * k);
+          canvas.getContext("2d").drawImage(pic, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob((blob) => {
+            URL.revokeObjectURL(url);
+            resolve(new File([blob], `xe-${index + 1}.jpg`, { type: "image/jpeg" }));
+          }, "image/jpeg", 0.88);
+        };
+        pic.onerror = () => reject(new Error(`Ảnh ${index + 1} hỏng`));
+        pic.src = url;
+      });
+
+    const files = [];
+    for (const [i, img] of images.entries()) files.push(await toFile(img, i));
+    const dt = new DataTransfer();
+    files.forEach((f) => dt.items.add(f));
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    step(`Đưa ${files.length} ảnh vào ô ảnh`);
+
+    // Chờ đủ ảnh hiện ra và có link ảnh thật (rel = đường dẫn trên máy chủ oto)
+    const start = Date.now();
+    let ready = 0;
+    while (Date.now() - start < 4 * 60 * 1000) {
+      const items = [...document.querySelectorAll("#uploadimage li.upload-item")];
+      ready = items.filter((li) => li.getAttribute("rel")).length;
+      if (ready >= before + files.length) break;
+      await sleep(1500);
+    }
+    if (ready < before + files.length) return done(false, "upload", `Ảnh mới tải được ${ready - before}/${files.length} sau 4 phút.`);
+    step("Ảnh đã tải lên xong");
+  } catch (error) {
+    return done(false, "upload", "Lỗi tải ảnh: " + error.message);
+  }
+
+  // ---------- 3. Đăng ----------
+  const nextBtn = document.getElementById("btnNext");
+  if (opts.mode !== "auto") {
+    nextBtn?.scrollIntoView({ block: "center" });
+    return done(true, "review", "", { submitted: false });
+  }
+  if (!nextBtn) return done(false, "no_submit", 'Không thấy nút "Tiếp tục".');
+  nextBtn.click();
+  step('Bấm "Tiếp tục"');
+  await sleep(3000);
+
+  // Khung "Chọn loại tin đăng": chọn TIN THƯỜNG (trừ khi job yêu cầu VIP)
+  const wantVip = data.otoListingType === "vip";
+  const typeRe = wantVip ? /^tin vip$/i : /^tin thường$/i;
+  const card = [...document.querySelectorAll("div, li, label")]
+    .filter(vis)
+    .find((el) => typeRe.test((el.querySelector("h3, h4, .title, strong, b")?.innerText || el.firstElementChild?.innerText || "").trim()));
+  if (!card) return done(false, "listing_type", 'Không thấy khung "Chọn loại tin đăng" — form có thể còn thiếu ô, ông xem cửa sổ oto.com.vn.');
+  card.click();
+  await sleep(1200);
+  const pay = [...document.querySelectorAll("button, a")].filter(vis).find((b) => /^(thanh toán|đăng tin|hoàn tất|xác nhận)$/i.test((b.innerText || "").trim()));
+  if (!pay) return done(false, "no_submit", 'Không thấy nút "Thanh toán".');
+  pay.click();
+  step(`Chọn ${wantVip ? "Tin VIP" : "Tin thường"} → bấm "${pay.innerText.trim()}"`);
+  return done(true, "submitted", "", { submitted: true });
+}
+
+export function readOtoResult() {
+  const form = document.getElementById("txtMake");
+  const link = [...document.querySelectorAll("a[href]")]
+    .map((a) => a.href)
+    .find((h) => /oto\.com\.vn\/mua-ban-xe-[^?#]*-aid\d+/i.test(h) || /oto\.com\.vn\/.*\d{6,}\.html?/i.test(h));
+  const alertText = [...document.querySelectorAll(".error, .alert, .msg-error, .text-danger, .noti-error, .toast")]
+    .filter((el) => el.offsetParent !== null)
+    .map((el) => el.textContent.trim())
+    .filter(Boolean)
+    .join(" | ")
+    .slice(0, 300);
+  return { hasForm: Boolean(form), link: link || "", url: location.href, alertText };
+}

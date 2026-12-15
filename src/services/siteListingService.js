@@ -69,6 +69,8 @@ export async function createSiteListing({ car, site, mode, form }) {
     color: form.color,
     interiorColor: form.interiorColor,
     description,
+    titleSuffix: String(form.titleSuffix || "").trim().slice(0, 60),
+    otoListingType: form.otoListingType === "vip" ? "vip" : "thuong",
     imageUrls: (car.images || []).map((img) => img.url || img.preview).filter((u) => /^https?:\/\//.test(u || "")),
   };
 

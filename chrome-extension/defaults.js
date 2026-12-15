@@ -27,4 +27,5 @@ export const DEFAULT_SETTINGS = {
   // 🌐 Web rao vặt (Bonbanh...) — công tắc riêng, không phụ thuộc công tắc Facebook
   siteEnabled: false,
   site_bonbanh: true,
+  site_otocomvn: true,
 };

@@ -297,7 +297,7 @@ $("siteEnabled").addEventListener("change", async (event) => {
     return;
   }
   await saveSettings({ siteEnabled: event.target.checked });
-  setMsg(event.target.checked ? "Đã BẬT đăng tin Bonbanh ở Chrome này." : "Đã TẮT đăng tin Bonbanh.", event.target.checked ? "ok" : "");
+  setMsg(event.target.checked ? "Đã BẬT đăng tin web ở Chrome này." : "Đã TẮT đăng tin web.", event.target.checked ? "ok" : "");
 });
 
 chrome.storage.onChanged.addListener((changes) => {

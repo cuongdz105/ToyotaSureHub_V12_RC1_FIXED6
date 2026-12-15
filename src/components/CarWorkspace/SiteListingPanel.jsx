@@ -1,5 +1,5 @@
 // ==========================================================
-// 🌐 ĐĂNG WEB RAO VẶT — Bonbanh (oto.com.vn, FB Marketplace sắp có)
+// 🌐 ĐĂNG WEB RAO VẶT — Bonbanh, oto.com.vn (FB Marketplace sắp có)
 // ==========================================================
 // Ông chọn/sửa thông số + mô tả → bấm "Gửi cho tiện ích".
 // Tiện ích Chrome ở máy nhà tự mở trang, điền form, tải ảnh.
@@ -23,7 +23,7 @@ import {
 
 const SITES = [
   { key: "bonbanh", ready: true },
-  { key: "otocomvn", ready: false },
+  { key: "otocomvn", ready: true },
   { key: "fb_marketplace", ready: false },
 ];
 
@@ -46,9 +46,9 @@ function Select({ label, value, options, onChange }) {
 }
 
 function SiteListingPanel({ car }) {
-  const [site, setSite] = useState("bonbanh");
+  const [chosen, setChosen] = useState(["bonbanh", "otocomvn"]);
   const guessed = useMemo(() => guessListingSpecs(car), [car]);
-  const [form, setForm] = useState(() => ({ ...guessed, description: buildListingDescription(car, guessed) }));
+  const [form, setForm] = useState(() => ({ ...guessed, description: buildListingDescription(car, guessed), titleSuffix: "Toyota Sure chính hãng, bảo hành", otoListingType: "thuong" }));
   const [mode, setMode] = useState("review");
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
@@ -87,9 +87,18 @@ function SiteListingPanel({ car }) {
   const handleSend = async () => {
     setBusy("send");
     setMessage("");
+    const results = [];
     try {
-      await createSiteListing({ car, site, mode, form });
-      setMessage(`✅ Đã gửi. Tiện ích ở máy nhà sẽ ${mode === "auto" ? "tự đăng" : "điền xong rồi chờ ông bấm Đăng"} trong vòng 1–2 phút (khi máy đang bật).`);
+      if (!chosen.length) throw new Error("Ông chọn ít nhất 1 trang.");
+      for (const site of chosen) {
+        try {
+          await createSiteListing({ car, site, mode, form });
+          results.push(`✅ ${SITE_LABELS[site]}: đã gửi`);
+        } catch (error) {
+          results.push(`❌ ${SITE_LABELS[site]}: ${error.message}`);
+        }
+      }
+      setMessage(results.join("\n") + `\nTiện ích ở máy nhà sẽ ${mode === "auto" ? "tự đăng" : "điền xong rồi chờ ông bấm Đăng"} lần lượt từng trang (khi máy đang bật).`);
       await reload();
     } catch (error) {
       setMessage("❌ " + error.message);
@@ -114,25 +123,28 @@ function SiteListingPanel({ car }) {
   return (
     <div style={box}>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {SITES.map(({ key, ready }) => (
-          <button
-            key={key}
-            type="button"
-            disabled={!ready}
-            onClick={() => setSite(key)}
-            style={{
-              ...btn(site === key ? "#e60023" : "#f1f5f9", site === key ? "#fff" : "#334155"),
-              opacity: ready ? 1 : 0.5,
-              cursor: ready ? "pointer" : "not-allowed",
-            }}
-          >
-            {SITE_LABELS[key]}{ready ? "" : " (sắp có)"}
-          </button>
-        ))}
+        {SITES.map(({ key, ready }) => {
+          const on = chosen.includes(key);
+          return (
+            <button
+              key={key}
+              type="button"
+              disabled={!ready}
+              onClick={() => setChosen((prev) => (on ? prev.filter((k) => k !== key) : [...prev, key]))}
+              style={{
+                ...btn(on ? "#e60023" : "#f1f5f9", on ? "#fff" : "#334155"),
+                opacity: ready ? 1 : 0.5,
+                cursor: ready ? "pointer" : "not-allowed",
+              }}
+            >
+              {on ? "☑" : "☐"} {SITE_LABELS[key]}{ready ? "" : " (sắp có)"}
+            </button>
+          );
+        })}
       </div>
 
       <div style={{ fontSize: 13, color: "#475569" }}>
-        {car.brand} {car.model} {car.version} · {car.year} · {odoToKm(car.odo).toLocaleString("vi-VN")} km · {car.price} triệu · {(car.images || []).length} ảnh (Bonbanh lấy 10 ảnh đầu)
+        {car.brand} {car.model} {car.version} · {car.year} · {odoToKm(car.odo).toLocaleString("vi-VN")} km · {car.price} triệu · {(car.images || []).length} ảnh (Bonbanh lấy 10 ảnh đầu, oto.com.vn 20 ảnh)
       </div>
 
       <div style={grid}>
@@ -148,6 +160,22 @@ function SiteListingPanel({ car }) {
         <Select label="Màu ngoại thất" value={form.color} options={BONBANH_OPTIONS.color} onChange={set("color")} />
         <Select label="Màu nội thất" value={form.interiorColor} options={BONBANH_OPTIONS.color} onChange={set("interiorColor")} />
       </div>
+
+      {chosen.includes("otocomvn") && (
+        <div style={grid}>
+          <label style={labelStyle}>
+            Tiêu đề phụ oto.com.vn (sau "{car.brand} {car.model} … {car.year} -")
+            <input style={inputStyle} maxLength={60} value={form.titleSuffix} onChange={(e) => set("titleSuffix")(e.target.value)} />
+          </label>
+          <label style={labelStyle}>
+            Loại tin oto.com.vn
+            <select style={inputStyle} value={form.otoListingType} onChange={(e) => set("otoListingType")(e.target.value)}>
+              <option value="thuong">Tin thường (không mất phí, chờ duyệt)</option>
+              <option value="vip">Tin VIP (trừ lượt VIP)</option>
+            </select>
+          </label>
+        </div>
+      )}
 
       <label style={labelStyle}>
         <span>
@@ -171,10 +199,10 @@ function SiteListingPanel({ car }) {
       </div>
 
       <button type="button" style={btn("#16a34a")} disabled={busy === "send"} onClick={handleSend}>
-        {busy === "send" ? "⏳ Đang gửi..." : `📤 Gửi cho tiện ích đăng ${SITE_LABELS[site]}`}
+        {busy === "send" ? "⏳ Đang gửi..." : `📤 Gửi cho tiện ích đăng ${chosen.map((k) => SITE_LABELS[k]).join(" + ") || "…"}`}
       </button>
 
-      {message && <div style={{ fontSize: 14, padding: 10, borderRadius: 8, background: "#f8fafc" }}>{message}</div>}
+      {message && <div style={{ fontSize: 14, padding: 10, borderRadius: 8, background: "#f8fafc", whiteSpace: "pre-line" }}>{message}</div>}
 
       {listings.length > 0 && (
         <div style={{ display: "grid", gap: 8 }}>

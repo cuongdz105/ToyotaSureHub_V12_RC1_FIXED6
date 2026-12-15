@@ -1,5 +1,5 @@
 // ==========================================================
-// 🌐 ĐĂNG WEB RAO VẶT — Bonbanh (oto.com.vn, FB Marketplace sắp có)
+// 🌐 ĐĂNG WEB RAO VẶT — Bonbanh, oto.com.vn (FB Marketplace sắp có)
 // ==========================================================
 // Chạy độc lập với phần đăng Facebook (không cần đúng nick FB):
 //   1. Lấy job pending trong bảng site_listings
@@ -12,6 +12,7 @@
 
 import { rest, getSession } from "./supabase.js";
 import { fillBonbanh, readBonbanhResult } from "./site-bonbanh.js";
+import { fillOto, readOtoResult } from "./site-oto.js";
 
 const SITES = {
   bonbanh: {
@@ -21,6 +22,14 @@ const SITES = {
     maxImages: 10,
     fill: fillBonbanh,
     read: readBonbanhResult,
+  },
+  otocomvn: {
+    label: "oto.com.vn",
+    url: "https://oto.com.vn/dang-tin-ban-xe",
+    formRe: /oto\.com\.vn\/dang-tin-ban-xe/i,
+    maxImages: 20,
+    fill: fillOto,
+    read: readOtoResult,
   },
 };
 
@@ -248,10 +257,10 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   await patchJob(
     job,
     { status: "success", error_reason: "", listing_url: read?.link || read?.url || tab.url || "", posted_at: new Date().toISOString() },
-    `✅ Đã gửi tin lên ${site.label}${read?.link ? "" : " (Bonbanh duyệt tin xong mới hiện trên web)"}`
+    `✅ Đã gửi tin lên ${site.label}${read?.link ? "" : ` (${site.label} duyệt tin xong mới hiện trên web)`}`
   );
   await log(`✅ Đã đăng tin ${site.label}`);
-  notify(`Đã đăng tin ${site.label}`, "Tin đã gửi, chờ Bonbanh duyệt.");
+  notify(`Đã đăng tin ${site.label}`, `Tin đã gửi, chờ ${site.label} duyệt.`);
 });
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
