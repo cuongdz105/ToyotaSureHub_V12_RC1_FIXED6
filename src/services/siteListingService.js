@@ -43,6 +43,7 @@ export async function createSiteListing({ car, site, mode, form }) {
     .select("id,status")
     .eq("car_id", String(car.id))
     .eq("site", site)
+    .eq("action", "post")
     .in("status", ["pending", "processing", "review"]);
   if (runningError) throw runningError;
   if (running?.length) {
@@ -70,7 +71,7 @@ export async function createSiteListing({ car, site, mode, form }) {
     interiorColor: form.interiorColor,
     description,
     titleSuffix: String(form.titleSuffix || "").trim().slice(0, 60),
-    otoListingType: form.otoListingType === "vip" ? "vip" : "thuong",
+    otoListingType: form.otoListingType === "thuong" ? "thuong" : "vip_first",
     imageUrls: (car.images || []).map((img) => img.url || img.preview).filter((u) => /^https?:\/\//.test(u || "")),
   };
 
@@ -82,6 +83,7 @@ export async function createSiteListing({ car, site, mode, form }) {
     .insert({
       car_id: String(car.id),
       site,
+      action: "post",
       mode,
       status: "pending",
       payload,
@@ -128,4 +130,49 @@ QUY ĐỊNH BẮT BUỘC (vi phạm là tin bị từ chối):
   const config = getAITaskConfig("listing-description");
   const result = await runAI(prompt, car, config);
   return sanitizeListingDescription(result);
+}
+
+
+// Xe chuyển "Đã bán" → tạo job cho tiện ích chuyển tin trên các trang về Đã bán.
+// Chỉ tạo cho trang nào xe đã từng đăng thành công. Lỗi thì bỏ qua (không chặn việc bán xe).
+export async function queueMarkSold(carId) {
+  try {
+    const { data, error } = await supabase
+      .from("site_listings")
+      .select("*")
+      .eq("car_id", String(carId))
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    const rows = data || [];
+    const created = [];
+    for (const site of Object.keys(SITE_LABELS)) {
+      const posted = rows.find((r) => r.site === site && (r.action || "post") === "post" && r.status === "success");
+      if (!posted) continue;
+      const already = rows.find((r) => r.site === site && r.action === "mark_sold" && ["pending", "processing", "review", "success"].includes(r.status));
+      if (already) continue;
+      // Tin đăng còn đang chờ ở trang khác thì huỷ luôn
+      const { error: insertError } = await supabase.from("site_listings").insert({
+        car_id: String(carId),
+        site,
+        action: "mark_sold",
+        mode: "auto",
+        status: "pending",
+        listing_url: posted.listing_url || null,
+        payload: { ...posted.payload, imageUrls: [], postedListingId: posted.id, listingUrl: posted.listing_url || "" },
+        logs: [{ at: new Date().toISOString(), message: `🔴 Xe đã bán → chuyển tin ${SITE_LABELS[site]} về Đã bán` }],
+      });
+      if (!insertError) created.push(site);
+    }
+    // Tin chưa đăng xong thì huỷ, khỏi đăng xe đã bán
+    await supabase
+      .from("site_listings")
+      .update({ status: "cancelled", error_reason: "Xe đã bán" })
+      .eq("car_id", String(carId))
+      .eq("action", "post")
+      .in("status", ["pending"]);
+    return created;
+  } catch (error) {
+    console.warn("queueMarkSold:", error.message);
+    return [];
+  }
 }

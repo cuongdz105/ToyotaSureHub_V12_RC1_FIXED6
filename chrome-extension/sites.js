@@ -18,6 +18,7 @@ const SITES = {
   bonbanh: {
     label: "Bonbanh",
     url: "https://bonbanh.com/dang-tin-ban-xe",
+    manageUrl: "https://bonbanh.com/",
     formRe: /bonbanh\.com\/dang-tin-ban-xe/i,
     maxImages: 10,
     fill: fillBonbanh,
@@ -26,6 +27,7 @@ const SITES = {
   otocomvn: {
     label: "oto.com.vn",
     url: "https://oto.com.vn/dang-tin-ban-xe",
+    manageUrl: "https://oto.com.vn/",
     formRe: /oto\.com\.vn\/dang-tin-ban-xe/i,
     maxImages: 20,
     fill: fillOto,
@@ -179,6 +181,7 @@ async function recoverStuck() {
 
 async function runJob(job) {
   const site = SITES[job.site];
+  if ((job.action || "post") === "mark_sold") return runMarkSold(job, site);
   const label = `${site.label} · ${job.payload?.model || ""} ${job.payload?.year || ""}`;
   await log(`🌐 Bắt đầu điền tin ${label}`);
 
@@ -198,7 +201,7 @@ async function runJob(job) {
   if (!result.ok) {
     await patchJob(job, { status: "failed", error_reason: result.reason, payload: { ...job.payload, lastSteps: steps } }, `❌ ${result.reason}`);
     await log(`❌ ${label}: ${result.reason}`, "error");
-    notify(`ToyotaSureHub: lỗi đăng ${site.label}`, result.reason);
+    notify(result.code === "quota" ? `⛔ Hết tin đăng ${site.label}` : `ToyotaSureHub: lỗi đăng ${site.label}`, result.reason);
     // Lỗi đăng nhập / thiếu ô thì giữ cửa sổ cho ông xem; lỗi khác cũng giữ
     return { ok: false, reason: result.reason };
   }
@@ -215,11 +218,43 @@ async function runJob(job) {
     return { ok: true, reason: `Đã bấm Đăng tin ${site.label}.` };
   }
 
-  await patchJob(job, { status: "review", error_reason: "", payload: { ...job.payload, lastSteps: steps } }, "👀 Đã điền xong form + ảnh — chờ ông xem và bấm Đăng tin");
+  await patchJob(job, { status: "review", error_reason: "", payload: { ...job.payload, lastSteps: steps } }, `👀 Đã điền xong form + ảnh${result.note ? ` (${result.note})` : ""} — chờ ông xem và bấm ${job.site === "otocomvn" ? "Thanh toán" : "Đăng tin"}`);
   await chrome.windows.update(opened.windowId, { state: "normal" }).catch(() => {});
   notify(`Tin ${site.label} đã điền xong`, `${label}: ông mở cửa sổ ${site.label}, kiểm tra rồi bấm "Đăng tin".`);
   await log(`👀 ${label}: đã điền xong, chờ ông bấm Đăng tin`);
   return { ok: true, reason: `Đã điền xong tin ${site.label}, chờ ông bấm Đăng tin.` };
+}
+
+// ---------------- Xe đã bán → chuyển tin về Đã bán ----------------
+// Chưa có cấu trúc trang "Quản lý tin" của từng web → tạm thời mở trang
+// quản lý tin cho ông + báo ông bấm tay. Có dữ liệu thì thay bằng tự bấm.
+
+async function runMarkSold(job, site) {
+  const label = `${site.label} · ${job.payload?.model || ""} ${job.payload?.year || ""}`;
+  if (site.markSold) {
+    let opened = null;
+    let result;
+    try {
+      opened = await openPage(site.manageUrl, false);
+      result = await runIn(opened.tabId, site.markSold, [job.payload || {}, { listingUrl: job.listing_url || "" }]);
+    } catch (error) {
+      result = { ok: false, reason: error.message, steps: [] };
+    }
+    if (result?.ok) {
+      await patchJob(job, { status: "success", error_reason: "" }, `✅ Đã chuyển tin ${site.label} về Đã bán`);
+      await log(`🔴 ${label}: đã chuyển Đã bán`);
+      if (opened) setTimeout(() => chrome.windows.remove(opened.windowId).catch(() => {}), 4000);
+      return { ok: true, reason: `Đã chuyển ${site.label} về Đã bán.` };
+    }
+    await patchJob(job, { status: "manual_ready", error_reason: result?.reason || "Không tự chuyển được" }, `⚠️ ${result?.reason || "Không tự chuyển được"} — ông chuyển tay giúp`);
+    notify(`Xe đã bán: ông chuyển tay tin ${site.label}`, `${label}: ${result?.reason || ""}`);
+    return { ok: false, reason: result?.reason || "" };
+  }
+  const target = job.listing_url || site.manageUrl;
+  await chrome.windows.create({ url: target, focused: false, type: "normal", width: 1280, height: 950 }).catch(() => {});
+  await patchJob(job, { status: "manual_ready", error_reason: "" }, `🟠 Đã mở ${site.label} — ông bấm "Đã bán" cho tin này rồi bấm "Đã chuyển Đã bán rồi" trên app`);
+  notify(`Xe đã bán: chuyển tin ${site.label}`, `${label}: tiện ích đã mở trang, ông bấm "Đã bán" giúp.`);
+  return { ok: true, reason: `Đã mở ${site.label} để ông chuyển Đã bán.` };
 }
 
 // ---------------- Canh tab sau khi bấm Đăng tin ----------------
@@ -242,6 +277,15 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   }
   // Trang vẫn còn form: chưa bấm, hoặc bấm mà web báo lỗi → canh tiếp
   if (read?.hasForm && site.formRe.test(read.url || tab.url || "")) {
+    if (read.alertText && /het (luot|so )?tin|vuot qua|gioi han/i.test(read.alertText.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").toLowerCase())) {
+      const job = (await rest("GET", `site_listings?select=*&id=eq.${item.jobId}`))?.[0];
+      const reason = `Không đăng được do tài khoản ${site.label} đã hết tin đăng.`;
+      if (job) await patchJob(job, { status: "failed", error_reason: reason }, `⛔ ${reason} (${site.label} báo: ${read.alertText})`);
+      notify(`⛔ Hết tin đăng ${site.label}`, reason);
+      delete watch[tabId];
+      await setWatch(watch);
+      return;
+    }
     if (read.alertText && item.submittedAt) {
       const job = (await rest("GET", `site_listings?select=*&id=eq.${item.jobId}`))?.[0];
       if (job) await patchJob(job, { status: "review", error_reason: read.alertText }, `⚠️ ${site.label} báo: ${read.alertText} — ông sửa trên form rồi bấm Đăng tin lại`);

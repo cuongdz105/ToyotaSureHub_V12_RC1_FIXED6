@@ -12,7 +12,8 @@
 //   - Xe cũ/mới: radio name=secondHand; Trong nước/Nhập khẩu: name=madeIn
 //   - Ảnh: input.fileupload (ẩn) trong ul#uploadimage, tối đa 25 ảnh
 //   - Nút "Tiếp tục" (#btnNext) → khung "Chọn loại tin đăng"
-//     (Tin thường / Tin VIP...) → "Thanh toán"
+//     (Tin thường / Tin VIP... mỗi thẻ ghi "Còn N tin") → "Thanh toán"
+//   - Mặc định chọn VIP, hết VIP thì Thường, hết cả 2 → báo hết tin
 // ==========================================================
 
 export async function fillOto(data, images, opts = {}) {
@@ -38,6 +39,9 @@ export async function fillOto(data, images, opts = {}) {
   if (!document.getElementById("txtMake")) {
     if (/dang-nhap|login/i.test(location.href) || document.querySelector("input[type=password]")) {
       return done(false, "login", "Chrome này chưa đăng nhập oto.com.vn.");
+    }
+    if (/het (luot|so luong )?tin|khong con tin|vuot qua so tin|nap them/.test(norm(document.body.innerText))) {
+      return done(false, "quota", "Không đăng được do tài khoản oto.com.vn đã hết tin đăng.");
     }
     return done(false, "no_form", "Không thấy form đăng tin oto.com.vn.");
   }
@@ -241,31 +245,61 @@ export async function fillOto(data, images, opts = {}) {
     return done(false, "upload", "Lỗi tải ảnh: " + error.message);
   }
 
-  // ---------- 3. Đăng ----------
+  // ---------- 3. Chọn loại tin + đăng ----------
+  // Ông dặn: mặc định TIN VIP, hết VIP thì TIN THƯỜNG, hết cả 2 thì báo hết tin.
   const nextBtn = document.getElementById("btnNext");
-  if (opts.mode !== "auto") {
-    nextBtn?.scrollIntoView({ block: "center" });
-    return done(true, "review", "", { submitted: false });
-  }
   if (!nextBtn) return done(false, "no_submit", 'Không thấy nút "Tiếp tục".');
   nextBtn.click();
   step('Bấm "Tiếp tục"');
-  await sleep(3000);
 
-  // Khung "Chọn loại tin đăng": chọn TIN THƯỜNG (trừ khi job yêu cầu VIP)
-  const wantVip = data.otoListingType === "vip";
-  const typeRe = wantVip ? /^tin vip$/i : /^tin thường$/i;
-  const card = [...document.querySelectorAll("div, li, label")]
-    .filter(vis)
-    .find((el) => typeRe.test((el.querySelector("h3, h4, .title, strong, b")?.innerText || el.firstElementChild?.innerText || "").trim()));
-  if (!card) return done(false, "listing_type", 'Không thấy khung "Chọn loại tin đăng" — form có thể còn thiếu ô, ông xem cửa sổ oto.com.vn.');
-  card.click();
+  const TITLES = ["tin thuong", "tin vip", "tin vip dac biet", "tin uu tien"];
+  const titleLeaves = () =>
+    [...document.querySelectorAll("body *")].filter((el) => !el.children.length && vis(el) && TITLES.includes(norm(el.textContent)));
+  const cardOf = (title) => {
+    const leaves = titleLeaves();
+    const leaf = leaves.find((el) => norm(el.textContent) === title);
+    if (!leaf) return null;
+    let card = leaf;
+    while (card.parentElement && leaves.filter((l) => card.parentElement.contains(l)).length === 1) card = card.parentElement;
+    const m = norm(card.innerText || card.textContent).match(/con\s*(\d+)\s*tin/);
+    return { el: card, left: m ? Number(m[1]) : 0 };
+  };
+
+  let vip = null;
+  let normal = null;
+  for (let i = 0; i < 20 && !(vip || normal); i += 1) {
+    await sleep(500);
+    vip = cardOf("tin vip");
+    normal = cardOf("tin thuong");
+  }
+  if (!vip && !normal) {
+    return done(false, "listing_type", 'Bấm "Tiếp tục" nhưng không hiện khung "Chọn loại tin đăng" — form có thể còn thiếu ô, ông xem cửa sổ oto.com.vn.');
+  }
+  step(`Còn: VIP ${vip ? vip.left : "?"} tin, Thường ${normal ? normal.left : "?"} tin`);
+
+  const wantNormalOnly = data.otoListingType === "thuong";
+  let chosen = null;
+  let chosenName = "";
+  if (!wantNormalOnly && vip && vip.left > 0) { chosen = vip; chosenName = "Tin VIP"; }
+  else if (normal && normal.left > 0) { chosen = normal; chosenName = "Tin thường"; }
+  if (!chosen) {
+    return done(false, "quota", "Không đăng được do tài khoản oto.com.vn đã hết tin đăng (hết cả Tin VIP và Tin thường).");
+  }
+  if (!wantNormalOnly && chosenName === "Tin thường") step("Hết Tin VIP → chuyển sang Tin thường");
+  chosen.el.click();
   await sleep(1200);
+  step(`Chọn ${chosenName} (còn ${chosen.left} tin)`);
+
   const pay = [...document.querySelectorAll("button, a")].filter(vis).find((b) => /^(thanh toán|đăng tin|hoàn tất|xác nhận)$/i.test((b.innerText || "").trim()));
   if (!pay) return done(false, "no_submit", 'Không thấy nút "Thanh toán".');
+
+  if (opts.mode !== "auto") {
+    pay.scrollIntoView({ block: "center" });
+    return done(true, "review", "", { submitted: false, note: `Đã chọn ${chosenName}` });
+  }
   pay.click();
-  step(`Chọn ${wantVip ? "Tin VIP" : "Tin thường"} → bấm "${pay.innerText.trim()}"`);
-  return done(true, "submitted", "", { submitted: true });
+  step(`Bấm "${pay.innerText.trim()}"`);
+  return done(true, "submitted", "", { submitted: true, note: `Đã đăng ${chosenName}` });
 }
 
 export function readOtoResult() {

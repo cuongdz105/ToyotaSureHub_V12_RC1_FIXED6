@@ -37,7 +37,10 @@ export async function fillBonbanh(data, images, opts = {}) {
     if (/dang-nhap|login/i.test(location.href) || document.querySelector("input[type=password]")) {
       return done(false, "login", "Chrome này chưa đăng nhập Bonbanh.");
     }
-    return done(false, "no_form", "Không thấy form đăng tin Bonbanh (web đổi giao diện hoặc hết lượt đăng?).");
+    if (/het (luot|so luong |so )?tin|vuot qua (so|gioi han)|gioi han (so )?tin|khong the dang them|da dang du/.test(norm(document.body.innerText))) {
+      return done(false, "quota", "Không đăng được do tài khoản Bonbanh đã hết tin đăng.");
+    }
+    return done(false, "no_form", "Không thấy form đăng tin Bonbanh (web đổi giao diện?).");
   }
 
   const fire = (el) => {

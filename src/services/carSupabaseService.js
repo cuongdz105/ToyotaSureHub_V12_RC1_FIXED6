@@ -1,5 +1,6 @@
 import { supabase } from "../lib/supabase";
 import { logPriceChange } from "./reportService";
+import { queueMarkSold } from "./siteListingService";
 
 
 // ==========================================
@@ -463,6 +464,11 @@ export async function updateCarInSupabase(
     });
   }
 
+  // Sửa xe sang "Đã bán" → chuyển tin web rao vặt về Đã bán
+  if (currentCar.status !== SOLD_STATUS && updated.status === SOLD_STATUS) {
+    await queueMarkSold(id);
+  }
+
   return updated;
 }
 
@@ -498,6 +504,9 @@ export async function markCarAsSoldInSupabase(
   if (error) {
     throw error;
   }
+
+  // 🌐 Chuyển tin Bonbanh / oto.com.vn về Đã bán (tiện ích Chrome làm)
+  await queueMarkSold(id);
 
   return { ...mapSupabaseCar(data), images: await getImagesForCar(id) };
 }

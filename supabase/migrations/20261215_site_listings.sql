@@ -32,6 +32,14 @@ create table if not exists public.site_listings (
   posted_at timestamptz
 );
 
+-- post = đăng tin mới; mark_sold = chuyển tin đã đăng về "Đã bán"
+alter table public.site_listings
+  add column if not exists action text not null default 'post';
+alter table public.site_listings drop constraint if exists site_listings_action_check;
+alter table public.site_listings
+  add constraint site_listings_action_check
+  check (action in ('post', 'mark_sold'));
+
 alter table public.site_listings drop constraint if exists site_listings_site_check;
 alter table public.site_listings
   add constraint site_listings_site_check

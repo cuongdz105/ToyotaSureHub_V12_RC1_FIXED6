@@ -48,7 +48,7 @@ function Select({ label, value, options, onChange }) {
 function SiteListingPanel({ car }) {
   const [chosen, setChosen] = useState(["bonbanh", "otocomvn"]);
   const guessed = useMemo(() => guessListingSpecs(car), [car]);
-  const [form, setForm] = useState(() => ({ ...guessed, description: buildListingDescription(car, guessed), titleSuffix: "Toyota Sure chính hãng, bảo hành", otoListingType: "thuong" }));
+  const [form, setForm] = useState(() => ({ ...guessed, description: buildListingDescription(car, guessed), titleSuffix: "Toyota Sure chính hãng, bảo hành", otoListingType: "vip_first" }));
   const [mode, setMode] = useState("review");
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
@@ -170,8 +170,8 @@ function SiteListingPanel({ car }) {
           <label style={labelStyle}>
             Loại tin oto.com.vn
             <select style={inputStyle} value={form.otoListingType} onChange={(e) => set("otoListingType")(e.target.value)}>
-              <option value="thuong">Tin thường (không mất phí, chờ duyệt)</option>
-              <option value="vip">Tin VIP (trừ lượt VIP)</option>
+              <option value="vip_first">Tin VIP trước, hết VIP thì Tin thường</option>
+              <option value="thuong">Chỉ Tin thường</option>
             </select>
           </label>
         </div>
@@ -213,7 +213,7 @@ function SiteListingPanel({ car }) {
             return (
               <div key={listing.id} style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: 10, fontSize: 13, display: "grid", gap: 4 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                  <b>{SITE_LABELS[listing.site]}</b>
+                  <b>{listing.action === "mark_sold" ? "🔴 Chuyển Đã bán · " : ""}{SITE_LABELS[listing.site]}</b>
                   <span style={{ color: st.color, fontWeight: 700 }}>{st.label}</span>
                 </div>
                 <div style={{ color: "#64748b" }}>{new Date(listing.created_at).toLocaleString("vi-VN")}</div>
@@ -221,11 +221,11 @@ function SiteListingPanel({ car }) {
                 {last && <div style={{ color: "#475569" }}>{last.message}</div>}
                 {listing.listing_url && <a href={listing.listing_url} target="_blank" rel="noreferrer">🔗 Xem tin</a>}
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {["pending", "review", "manual_ready"].includes(listing.status) && (
+                  {listing.action !== "mark_sold" && ["pending", "review", "manual_ready"].includes(listing.status) && (
                     <button type="button" style={btn("#f1f5f9", "#334155")} onClick={() => handleCancel(listing)}>Huỷ</button>
                   )}
                   {["review", "manual_ready"].includes(listing.status) && (
-                    <button type="button" style={btn("#dcfce7", "#166534")} onClick={() => handleConfirm(listing)}>Tin đã lên rồi</button>
+                    <button type="button" style={btn("#dcfce7", "#166534")} onClick={() => handleConfirm(listing)}>{listing.action === "mark_sold" ? "Đã chuyển Đã bán rồi" : "Tin đã lên rồi"}</button>
                   )}
                 </div>
               </div>
