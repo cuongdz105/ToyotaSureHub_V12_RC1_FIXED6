@@ -148,8 +148,8 @@ export async function queueMarkSold(carId) {
     const { data: carRow } = await supabase.from("cars").select("brand,model,version,year,price").eq("id", carId).maybeSingle();
     for (const site of Object.keys(SITE_LABELS)) {
       let posted = rows.find((r) => r.site === site && (r.action || "post") === "post" && r.status === "success");
-      // Bonbanh tìm được tin theo dòng xe + năm + giá → xe đăng tay từ trước cũng ẩn được
-      if (!posted && site === "bonbanh" && carRow) {
+      // Bonbanh / oto.com.vn tìm được tin theo dòng xe + năm + giá → xe đăng tay từ trước cũng chuyển được
+      if (!posted && (site === "bonbanh" || site === "otocomvn") && carRow) {
         posted = { id: null, listing_url: null, payload: { ...carRow, searchOnly: true } };
       }
       if (!posted) continue;

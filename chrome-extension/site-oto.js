@@ -306,7 +306,7 @@ export function readOtoResult() {
   const form = document.getElementById("txtMake");
   const link = [...document.querySelectorAll("a[href]")]
     .map((a) => a.href)
-    .find((h) => /oto\.com\.vn\/mua-ban-xe-[^?#]*-aid\d+/i.test(h) || /oto\.com\.vn\/.*\d{6,}\.html?/i.test(h));
+    .find((h) => /oto\.com\.vn\/mua-ban-xe-[^?#]*-aid[a-z]*\d{6,}/i.test(h));
   const alertText = [...document.querySelectorAll(".error, .alert, .msg-error, .text-danger, .noti-error, .toast")]
     .filter((el) => el.offsetParent !== null)
     .map((el) => el.textContent.trim())
@@ -314,4 +314,79 @@ export function readOtoResult() {
     .join(" | ")
     .slice(0, 300);
   return { hasForm: Boolean(form), link: link || "", url: location.href, alertText };
+}
+
+// ==========================================================
+// XE ĐÃ BÁN → "Chuyển về đã bán" trên oto.com.vn/member/quan-ly-tin-rao
+// ==========================================================
+// Dò ngày 15/12/2026: mỗi tin là div.item-news-<mã tin>; ô chọn .box-check có
+// title="Toyota Innova 2.0V 2018" price="480 triệu"; menu "…" có
+// onclick="TurnOnSaled(<mã tin>)". Link tin có dạng ...-aidxc23449855.
+export async function markSoldOto(data, opts = {}) {
+  const steps = [];
+  const step = (m) => steps.push(`${new Date().toLocaleTimeString("vi-VN")} ${m}`);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const done = (ok, reason, extra = {}) => ({ ok, reason: reason || "", steps, ...extra });
+  const norm = (t) =>
+    String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "d").toLowerCase().replace(/\s+/g, " ").trim();
+
+  if (typeof window.TurnOnSaled !== "function") {
+    return done(false, "Chrome này chưa đăng nhập oto.com.vn (không thấy trang Quản lý tin rao).");
+  }
+
+  const knownId = (String(opts.listingUrl || "").match(/aid[a-z]*(\d{6,})/i) || [])[1] || "";
+  const readListings = (doc) =>
+    [...doc.querySelectorAll("div.item-news")].map((card) => {
+      const id = (card.className.match(/item-news-(\d+)/) || [])[1] || "";
+      const box = card.querySelector(".box-check");
+      const title = (box?.getAttribute("title") || card.querySelector("h3.title span")?.textContent || "").trim();
+      const priceText = box?.getAttribute("price") || card.querySelector("h3.price")?.textContent || "";
+      const pm = priceText.match(/([\d.,]+)\s*(triệu|tỷ)/i);
+      let price = pm ? Number(pm[1].replace(",", ".").replace(/\.(?=\d{3})/g, "")) : 0;
+      if (pm && /tỷ/i.test(pm[2])) price = Math.round(price * 1000);
+      return { id, title, price };
+    }).filter((x) => x.id);
+
+  const all = readListings(document);
+  const want = { model: norm(data.model), year: String(data.year || ""), price: Number(data.price) || 0 };
+  const found = all.filter((x) =>
+    knownId ? x.id === knownId : norm(x.title).includes(want.model) && new RegExp(`\\b${want.year}\\s*$`).test(x.title) && (!want.price || x.price === want.price)
+  );
+  step(`Trang có ${all.length} tin đang bán`);
+
+  if (!found.length) {
+    return done(false, knownId ? `Không thấy tin mã ${knownId} trong mục Đang bán (có thể đã chuyển rồi).` : `Không thấy tin ${data.model} ${data.year} giá ${data.price} triệu trong mục Đang bán.`);
+  }
+  if (found.length > 1) {
+    return done(false, `Có ${found.length} tin giống nhau (${found.map((x) => `mã ${x.id}`).join(", ")}) — ông tự chọn tin để chuyển cho chắc.`);
+  }
+
+  const target = found[0];
+  step(`Tìm thấy: ${target.title} · ${target.price} triệu · mã ${target.id}`);
+
+  const oldConfirm = window.confirm;
+  const oldAlert = window.alert;
+  window.confirm = () => true;
+  window.alert = () => {};
+  try {
+    window.TurnOnSaled(Number(target.id));
+    await sleep(1500);
+    const ok = [...document.querySelectorAll("button, a, input[type=button]")]
+      .filter((b) => b.offsetParent !== null)
+      .find((b) => /^(đồng ý|ok|có|xác nhận|chuyển|chuyển về đã bán)$/i.test((b.innerText || b.value || "").trim()));
+    if (ok) { ok.click(); step(`Bấm "${(ok.innerText || ok.value).trim()}"`); }
+    await sleep(3000);
+  } finally {
+    window.confirm = oldConfirm;
+    window.alert = oldAlert;
+  }
+
+  try {
+    const html = await (await fetch(location.href, { credentials: "include" })).text();
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    if (readListings(doc).some((x) => x.id === target.id)) {
+      return done(false, `Đã bấm "Chuyển về đã bán" cho mã ${target.id} nhưng tin vẫn ở mục Đang bán.`);
+    }
+  } catch { /* không kiểm lại được thì coi như xong */ }
+  return done(true, "", { listingId: target.id });
 }

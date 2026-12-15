@@ -12,7 +12,7 @@
 
 import { rest, getSession } from "./supabase.js";
 import { fillBonbanh, readBonbanhResult, markSoldBonbanh } from "./site-bonbanh.js";
-import { fillOto, readOtoResult } from "./site-oto.js";
+import { fillOto, readOtoResult, markSoldOto } from "./site-oto.js";
 
 const SITES = {
   bonbanh: {
@@ -28,7 +28,8 @@ const SITES = {
   otocomvn: {
     label: "oto.com.vn",
     url: "https://oto.com.vn/dang-tin-ban-xe",
-    manageUrl: "https://oto.com.vn/",
+    manageUrl: "https://oto.com.vn/member/quan-ly-tin-rao",
+    markSold: markSoldOto,
     formRe: /oto\.com\.vn\/dang-tin-ban-xe/i,
     maxImages: 20,
     fill: fillOto,
