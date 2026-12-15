@@ -11,14 +11,15 @@
 // ==========================================================
 
 import { rest, getSession } from "./supabase.js";
-import { fillBonbanh, readBonbanhResult } from "./site-bonbanh.js";
+import { fillBonbanh, readBonbanhResult, markSoldBonbanh } from "./site-bonbanh.js";
 import { fillOto, readOtoResult } from "./site-oto.js";
 
 const SITES = {
   bonbanh: {
     label: "Bonbanh",
     url: "https://bonbanh.com/dang-tin-ban-xe",
-    manageUrl: "https://bonbanh.com/",
+    manageUrl: "https://bonbanh.com/my-bonbanh",
+    markSold: markSoldBonbanh,
     formRe: /bonbanh\.com\/dang-tin-ban-xe/i,
     maxImages: 10,
     fill: fillBonbanh,
@@ -241,10 +242,16 @@ async function runMarkSold(job, site) {
       result = { ok: false, reason: error.message, steps: [] };
     }
     if (result?.ok) {
-      await patchJob(job, { status: "success", error_reason: "" }, `✅ Đã chuyển tin ${site.label} về Đã bán`);
+      await patchJob(job, { status: "success", error_reason: "" }, `✅ Đã chuyển tin ${site.label}${result.listingId ? ` (mã ${result.listingId})` : ""} về Đã bán`);
       await log(`🔴 ${label}: đã chuyển Đã bán`);
       if (opened) setTimeout(() => chrome.windows.remove(opened.windowId).catch(() => {}), 4000);
       return { ok: true, reason: `Đã chuyển ${site.label} về Đã bán.` };
+    }
+    // Xe chưa từng đăng qua app, tìm không thấy trên web → coi như không có tin, bỏ qua lặng lẽ
+    if (job.payload?.searchOnly && /^Không thấy tin/.test(result?.reason || "")) {
+      await patchJob(job, { status: "cancelled", error_reason: "" }, `ℹ️ Không có tin ${site.label} nào của xe này — bỏ qua`);
+      if (opened) chrome.windows.remove(opened.windowId).catch(() => {});
+      return { ok: true, reason: "Không có tin để ẩn." };
     }
     await patchJob(job, { status: "manual_ready", error_reason: result?.reason || "Không tự chuyển được" }, `⚠️ ${result?.reason || "Không tự chuyển được"} — ông chuyển tay giúp`);
     notify(`Xe đã bán: ông chuyển tay tin ${site.label}`, `${label}: ${result?.reason || ""}`);

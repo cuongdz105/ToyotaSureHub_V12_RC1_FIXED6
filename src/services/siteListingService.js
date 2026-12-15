@@ -145,8 +145,13 @@ export async function queueMarkSold(carId) {
     if (error) throw error;
     const rows = data || [];
     const created = [];
+    const { data: carRow } = await supabase.from("cars").select("brand,model,version,year,price").eq("id", carId).maybeSingle();
     for (const site of Object.keys(SITE_LABELS)) {
-      const posted = rows.find((r) => r.site === site && (r.action || "post") === "post" && r.status === "success");
+      let posted = rows.find((r) => r.site === site && (r.action || "post") === "post" && r.status === "success");
+      // Bonbanh tìm được tin theo dòng xe + năm + giá → xe đăng tay từ trước cũng ẩn được
+      if (!posted && site === "bonbanh" && carRow) {
+        posted = { id: null, listing_url: null, payload: { ...carRow, searchOnly: true } };
+      }
       if (!posted) continue;
       const already = rows.find((r) => r.site === site && r.action === "mark_sold" && ["pending", "processing", "review", "success"].includes(r.status));
       if (already) continue;
@@ -158,7 +163,7 @@ export async function queueMarkSold(carId) {
         mode: "auto",
         status: "pending",
         listing_url: posted.listing_url || null,
-        payload: { ...posted.payload, imageUrls: [], postedListingId: posted.id, listingUrl: posted.listing_url || "" },
+        payload: { ...posted.payload, ...(carRow ? { price: carRow.price } : {}), imageUrls: [], description: "", postedListingId: posted.id, listingUrl: posted.listing_url || "" },
         logs: [{ at: new Date().toISOString(), message: `🔴 Xe đã bán → chuyển tin ${SITE_LABELS[site]} về Đã bán` }],
       });
       if (!insertError) created.push(site);
