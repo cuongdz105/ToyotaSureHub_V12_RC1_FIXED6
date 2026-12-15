@@ -225,6 +225,12 @@ function SiteListingPanel({ car }) {
                 {listing.error_reason && <div style={{ color: "#dc2626" }}>{listing.error_reason}</div>}
                 {last && <div style={{ color: "#475569" }}>{last.message}</div>}
                 {listing.listing_url && <a href={listing.listing_url} target="_blank" rel="noreferrer">🔗 Xem tin</a>}
+                {Array.isArray(listing.payload?.lastSteps) && listing.payload.lastSteps.length > 0 && (
+                  <details>
+                    <summary style={{ cursor: "pointer", color: "#475569" }}>Chi tiết các bước</summary>
+                    <pre style={{ whiteSpace: "pre-wrap", fontSize: 12, margin: 0 }}>{listing.payload.lastSteps.join("\n")}</pre>
+                  </details>
+                )}
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   {["failed", "manual_ready", "cancelled"].includes(listing.status) && (
                     <button type="button" style={btn("#dbeafe", "#1e40af")} onClick={() => handleRetry(listing)}>🔁 Thử lại</button>

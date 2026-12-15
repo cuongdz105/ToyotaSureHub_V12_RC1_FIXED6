@@ -80,7 +80,18 @@ export async function fillFbMarketplace(data, images, opts = {}) {
     label.click();
     let items = [];
     for (let i = 0; i < 20 && !items.length; i += 1) { await sleep(250); items = options(); }
-    const hit = bestOption(items, wants);
+    let hit = bestOption(items, wants);
+    // Danh sách dài (Năm) chỉ hiện 1 phần → cuộn dần xuống để tìm
+    for (let i = 0; i < 25 && !hit && items.length; i += 1) {
+      const last = items[items.length - 1];
+      let box = last.parentElement;
+      while (box && box !== document.body && box.scrollHeight <= box.clientHeight + 2) box = box.parentElement;
+      if (box && box !== document.body) box.scrollTop += Math.max(200, box.clientHeight - 40);
+      else last.scrollIntoView({ block: "start" });
+      await sleep(350);
+      items = options();
+      hit = bestOption(items, wants);
+    }
     if (!hit) {
       document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       step(`⚠️ ${labelName}: không thấy "${wants[0]}" (có: ${items.slice(0, 8).map((o) => o.innerText.trim()).join(", ")})`);

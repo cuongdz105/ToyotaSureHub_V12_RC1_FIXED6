@@ -79,25 +79,52 @@ export async function fillOto(data, images, opts = {}) {
   const missing = [];
 
   // Mở khung của 1 ô, bấm mục khớp, rồi đóng khung (nếu nó tự nhảy sang bước kế tiếp thì cũng đóng)
+  // Ô chữ → khung danh sách tương ứng (dò ngày 15/12/2026)
+  const POPUP_OF = {
+    txtMake: "popup-make",
+    txtModel: "popup-model",
+    txtYear: "popup-year",
+    txtModelDetail: "popup-model-details",
+    txtExteriorColor: "popup-exterior-color",
+    txtTransmission: "popup-gear-box",
+    txtBodyType: "popup-body-type",
+  };
+
+  const openPopup = (inputId) => {
+    const popupId = POPUP_OF[inputId];
+    const pl = window.PostListing;
+    if (popupId && pl && typeof pl.open_popup_form === "function") {
+      try { pl.open_popup_form(popupId); return "PostListing"; } catch { /* thử bấm ô */ }
+    }
+    const input = document.getElementById(inputId);
+    input?.click();
+    input?.dispatchEvent(new Event("focus"));
+    return "click";
+  };
+
   const pick = async (inputId, label, { name, selector, special = [], required = true, waitItems = 1 } = {}) => {
     if (label === undefined || label === null || label === "") {
       if (required) missing.push(name);
       return false;
     }
-    const input = document.getElementById(inputId);
-    if (!input) { if (required) missing.push(name); return false; }
+    if (!document.getElementById(inputId)) { if (required) missing.push(name); return false; }
     await closePopups();
-    input.click();
+    const how = openPopup(inputId);
     let items = [];
+    let where = "";
     for (let i = 0; i < 40; i += 1) {
       await sleep(250);
-      const pop = visiblePopup();
-      items = pop ? [...pop.querySelectorAll(selector)].filter(vis) : [];
+      const byId = POPUP_OF[inputId] ? document.getElementById(POPUP_OF[inputId]) : null;
+      const pop = (byId && byId.style.display !== "none" ? byId : null) || visiblePopup();
+      where = pop?.id || "(không có khung)";
+      items = pop ? [...pop.querySelectorAll(selector)] : [];
+      const shown = items.filter(vis);
+      if (shown.length) items = shown;
       if (items.length >= waitItems) break;
     }
     const hit = bestItem(items, String(label), special);
     if (!hit) {
-      step(`⚠️ ${name}: không thấy "${label}"`);
+      step(`⚠️ ${name}: không thấy "${label}" (mở bằng ${how}, khung ${where}, ${items.length} mục: ${items.slice(0, 6).map(textOf).join(", ")})`);
       if (required) missing.push(`${name} "${label}"`);
       await closePopups();
       return false;
@@ -139,6 +166,16 @@ export async function fillOto(data, images, opts = {}) {
   const fuelId = fuelN.includes("dau") || fuelN.includes("diesel") ? "fuel2" : fuelN.includes("dien") ? "fuel3" : fuelN.includes("hybrid") ? "fuel4" : fuelN.includes("khac") ? "fuel5" : "fuel1";
   const colorMap = { xanh: "Xanh", "mau khac": "Khác", "nhieu mau": "Khác" };
   const color = colorMap[norm(data.color)] || data.color;
+
+  // Thông báo bật lên khi mở trang (có nút #closepopup) → tắt đi
+  const notice = document.getElementById("closepopup");
+  if (vis(notice)) {
+    const never = document.getElementById("closesession");
+    if (never && !never.checked) never.click();
+    notice.click();
+    step("Tắt thông báo đầu trang");
+    await sleep(600);
+  }
 
   // ---------- 1. Thông số ----------
   try {
