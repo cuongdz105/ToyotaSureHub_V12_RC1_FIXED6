@@ -306,27 +306,44 @@ async function fbRealChoose(tabId, label, wants) {
 
 async function runFbFlow(tabId, job, images) {
   const payload = job.payload || {};
-  const first = await runIn(tabId, fillFbMarketplace, [payload, images, { mode: job.mode, phase: "fields" }]);
-  if (!first?.ok) return first || { ok: false, code: "script", reason: "Script không trả kết quả.", steps: [] };
-  const steps = [...(first.steps || [])];
+  const steps = [];
   const target = { tabId };
-  try {
-    await chrome.debugger.attach(target, "1.3");
-  } catch (error) {
-    return { ok: false, code: "debugger", reason: "Không bật được bấm chuột thật: " + error.message, steps };
-  }
-  const missing = [];
-  try {
-    await chrome.windows.update((await chrome.tabs.get(tabId)).windowId, { focused: true }).catch(() => {});
-    for (const combo of first.combos || []) {
-      const r = await fbRealChoose(tabId, combo.label, combo.wants);
-      steps.push(`${nowTag()} ${combo.label}: ${r.ok ? r.text : "⚠️ " + r.reason}`);
-      if (!r.ok && /^(Năm|Loại xe)$/.test(combo.label)) missing.push(`${combo.label} "${combo.wants[0]}"`);
+  const chooseAll = async (combos, requiredRe) => {
+    const missing = [];
+    try {
+      await chrome.debugger.attach(target, "1.3");
+    } catch (error) {
+      if (!/already attached/i.test(error.message)) return [`Không bật được bấm chuột thật: ${error.message}`];
     }
-  } finally {
-    await chrome.debugger.detach(target).catch(() => {});
-  }
+    try {
+      await chrome.windows.update((await chrome.tabs.get(tabId)).windowId, { focused: true }).catch(() => {});
+      for (const combo of combos || []) {
+        const r = await fbRealChoose(tabId, combo.label, combo.wants);
+        steps.push(`${nowTag()} ${combo.label}: ${r.ok ? r.text : "⚠️ " + r.reason}`);
+        if (!r.ok && requiredRe.test(combo.label)) missing.push(`${combo.label} "${combo.wants[0]}"`);
+      }
+    } finally {
+      await chrome.debugger.detach(target).catch(() => {});
+    }
+    return missing;
+  };
+
+  // 1) Ảnh + vị trí → chọn Loại xe, Năm bằng chuột thật
+  const a = await runIn(tabId, fillFbMarketplace, [payload, images, { mode: job.mode, phase: "images" }]);
+  steps.push(...((a && a.steps) || []));
+  if (!a?.ok) return { ...(a || { ok: false, reason: "Script không trả kết quả." }), steps };
+  let missing = await chooseAll(a.combos, /^(Năm|Loại xe)$/);
   if (missing.length) return { ok: false, code: "missing", reason: "Thiếu/không khớp: " + missing.join(", "), steps };
+  await sleep(1200);
+
+  // 2) Hãng, Mẫu xe, Số dặm, Giá, Mô tả → chọn Kiểu thân xe, Tình trạng, Nhiên liệu, Hộp số
+  const b = await runIn(tabId, fillFbMarketplace, [payload, [], { mode: job.mode, phase: "text" }]);
+  steps.push(...((b && b.steps) || []));
+  if (!b?.ok) return { ...(b || { ok: false, reason: "Script không trả kết quả." }), steps };
+  missing = await chooseAll(b.combos, /^$/);
+  await sleep(800);
+
+  // 3) Tiếp → tick nhóm → dừng chờ ông / tự đăng
   const fin = await runIn(tabId, fillFbMarketplace, [payload, [], { mode: job.mode, phase: "finish" }]);
   return { ...(fin || { ok: false, reason: "Script không trả kết quả." }), steps: [...steps, ...((fin && fin.steps) || [])] };
 }
