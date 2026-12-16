@@ -463,16 +463,28 @@ export async function markSoldOto(data, opts = {}) {
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
     input.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
-    const okBtn = [...box.querySelectorAll("button, a, input[type=button], input[type=submit]")].find((b) => b.offsetParent !== null && /^sửa$/i.test((b.innerText || b.value || "").trim()));
+    // Nút "Sửa" nằm ở chân khung, ngoài phần chứa ô nhập → nới dần ra ngoài để tìm
+    const findOk = (scope) =>
+      [...scope.querySelectorAll("button, a, input[type=button], input[type=submit], div, span")]
+        .find((b) => b.offsetParent !== null && !b.querySelector("button, a") && /^sửa$/i.test((b.innerText || b.value || "").trim()));
+    let scope = box;
+    let okBtn = findOk(scope);
+    while (!okBtn && scope.parentElement && scope !== document.body) {
+      scope = scope.parentElement;
+      okBtn = findOk(scope);
+    }
     if (!okBtn) return done(false, 'Không thấy nút "Sửa".');
     const oldAlert = window.alert;
+    const oldConfirm = window.confirm;
     window.alert = (m) => step(`oto.com.vn báo: ${m}`);
+    window.confirm = (m) => { step(`oto.com.vn hỏi: ${m} → OK`); return true; };
     okBtn.click();
     step(`Nhập ${Number(vnd).toLocaleString("vi-VN")} đ → bấm "Sửa"`);
-    await sleep(3000);
+    await sleep(5000);
     window.alert = oldAlert;
+    window.confirm = oldConfirm;
     try {
-      const html = await (await fetch(location.href, { credentials: "include" })).text();
+      const html = await (await fetch(location.href + (location.href.includes("?") ? "&" : "?") + "t=" + Date.now(), { credentials: "include", cache: "no-store" })).text();
       const again = readListings(new DOMParser().parseFromString(html, "text/html")).find((x) => x.id === target.id);
       if (again && again.price !== newPrice) return done(false, `Đã bấm "Sửa" nhưng oto.com.vn vẫn hiện ${again.price} triệu.`);
     } catch { /* không kiểm lại được thì coi như xong */ }
