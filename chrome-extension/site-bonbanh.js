@@ -267,7 +267,10 @@ export async function fillBonbanh(data, images, opts = {}) {
       await sleep(1000);
     }
     if (ok100 < 3) return done(false, "upload", "Ảnh tải lên chưa xong sau 4 phút.");
-    step("Ảnh đã tải lên 100%");
+    // Đếm ảnh thật sự hiện trong khung ảnh xe (ô ảnh đầu tiên, trước "Ảnh giấy tờ")
+    const area = target.closest("div[id], td, fieldset") || document.body;
+    const thumbs = [...(area.parentElement || area).querySelectorAll("img")].filter((im) => im.offsetParent !== null && im.naturalWidth > 40).length;
+    step(`Ảnh đã tải lên 100% · đưa vào ${files.length} ảnh, khung ảnh đang hiện ${thumbs} ảnh`);
   } catch (error) {
     return done(false, "upload", "Lỗi tải ảnh: " + error.message);
   }

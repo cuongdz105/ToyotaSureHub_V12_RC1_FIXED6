@@ -97,6 +97,8 @@ export function guessListingSpecs(car = {}) {
   let origin = "Nhập khẩu";
   if (spec.originFrom && year >= spec.originFrom) origin = "Lắp ráp trong nước";
   if (spec.importFrom && year >= spec.importFrom) origin = "Nhập khẩu";
+  // Bản Mỹ (Camry LE/SE/XLE/XSE...) luôn là xe nhập
+  if (/\b(le|se|xle|xse|us|my)\b/.test(version)) origin = "Nhập khẩu";
 
   let fuel = spec.fuel || "Xăng";
   if (/hev|hybrid/.test(version)) fuel = "Hybrid";

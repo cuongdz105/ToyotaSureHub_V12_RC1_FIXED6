@@ -73,9 +73,13 @@ export async function fillOto(data, images, opts = {}) {
       const t = norm(textOf(el));
       if (!t) continue;
       let s = 0;
+      // So theo TỪ: "LE" không được khớp nhầm "XLE"
+      const tw = t.split(/[\s\/-]+/);
+      const ww = want.split(/[\s\/-]+/);
       if (t === want) s = 1000;
-      else if (want.includes(t)) s = 100 + t.length;
-      else if (t.includes(want)) s = 50 - (t.length - want.length);
+      else if (ww.every((w) => tw.includes(w))) s = 200 - tw.length;
+      else if (tw.every((w) => ww.includes(w))) s = 100 + t.length;
+      else if (want.length >= 4 && (want.includes(t) || t.includes(want))) s = 10;
       if (s > score) { score = s; best = el; }
     }
     return best;
@@ -317,12 +321,13 @@ export async function fillOto(data, images, opts = {}) {
       if (now !== ready) { ready = now; lastChange = Date.now(); }
       if (ready >= before + files.length) break;
       // Thiếu 1 ảnh mà 40 giây không nhích nữa → coi như xong (oto.com.vn hay từ chối 1 ảnh lẻ)
-      if (ready - before >= files.length - 1 && ready - before >= 2 && Date.now() - lastChange > 40000) break;
+      // oto.com.vn hay từ chối vài ảnh lẻ → có từ 2 ảnh trở lên mà 40 giây không nhích nữa thì đăng tiếp
+      if (ready - before >= 2 && Date.now() - lastChange > 40000) break;
       await sleep(1500);
     }
     const got = ready - before;
-    if (got < files.length - 1 || got < 2) return done(false, "upload", `Ảnh mới tải được ${got}/${files.length} sau 4 phút.`);
-    step(got < files.length ? `⚠️ Ảnh tải được ${got}/${files.length} (thiếu 1 ảnh, vẫn đăng tiếp)` : "Ảnh đã tải lên xong");
+    if (got < 2) return done(false, "upload", `Ảnh mới tải được ${got}/${files.length} sau 4 phút.`);
+    step(got < files.length ? `⚠️ Ảnh tải được ${got}/${files.length} (oto.com.vn bỏ ${files.length - got} ảnh, vẫn đăng tiếp)` : "Ảnh đã tải lên xong");
   } catch (error) {
     return done(false, "upload", "Lỗi tải ảnh: " + error.message);
   }
