@@ -309,6 +309,23 @@ export const brands = [
             drivetrain: "FWD",
             seats: 5,
           },
+          // Camry nhập Mỹ
+          {
+            name: "LE",
+            aliases: ["LE", "2.5LE", "2.5 LE", "Camry LE", "Camry 2.5LE"],
+            fuel: "Xăng",
+            gearbox: "8AT",
+            drivetrain: "FWD",
+            seats: 5,
+          },
+          {
+            name: "SE",
+            aliases: ["SE", "2.5SE", "2.5 SE", "Camry SE", "Camry 2.5SE"],
+            fuel: "Xăng",
+            gearbox: "8AT",
+            drivetrain: "FWD",
+            seats: 5,
+          },
         ],
       },
 
