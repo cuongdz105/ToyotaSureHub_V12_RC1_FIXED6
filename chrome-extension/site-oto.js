@@ -310,14 +310,19 @@ export async function fillOto(data, images, opts = {}) {
     // Chờ đủ ảnh hiện ra và có link ảnh thật (rel = đường dẫn trên máy chủ oto)
     const start = Date.now();
     let ready = 0;
+    let lastChange = Date.now();
     while (Date.now() - start < 4 * 60 * 1000) {
       const items = [...document.querySelectorAll("#uploadimage li.upload-item")];
-      ready = items.filter((li) => li.getAttribute("rel")).length;
+      const now = items.filter((li) => li.getAttribute("rel")).length;
+      if (now !== ready) { ready = now; lastChange = Date.now(); }
       if (ready >= before + files.length) break;
+      // Thiếu 1 ảnh mà 40 giây không nhích nữa → coi như xong (oto.com.vn hay từ chối 1 ảnh lẻ)
+      if (ready - before >= files.length - 1 && ready - before >= 2 && Date.now() - lastChange > 40000) break;
       await sleep(1500);
     }
-    if (ready < before + files.length) return done(false, "upload", `Ảnh mới tải được ${ready - before}/${files.length} sau 4 phút.`);
-    step("Ảnh đã tải lên xong");
+    const got = ready - before;
+    if (got < files.length - 1 || got < 2) return done(false, "upload", `Ảnh mới tải được ${got}/${files.length} sau 4 phút.`);
+    step(got < files.length ? `⚠️ Ảnh tải được ${got}/${files.length} (thiếu 1 ảnh, vẫn đăng tiếp)` : "Ảnh đã tải lên xong");
   } catch (error) {
     return done(false, "upload", "Lỗi tải ảnh: " + error.message);
   }
