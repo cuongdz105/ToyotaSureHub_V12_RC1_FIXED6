@@ -394,25 +394,49 @@ export async function markSoldBonbanh(data, opts = {}) {
       stopBtn?.click();
       return done(false, `Bonbanh chỉ cho đổi giá trong khoảng ${range[1]}–${range[2]} triệu (giá mới ${newPrice} triệu). Ông đổi tay hoặc đăng lại tin.`);
     }
-    const input = box.querySelector("input[type=text], input:not([type])");
+    const input = [...box.querySelectorAll("input[type=text], input:not([type]), input[type=number]")].find((i) => i.offsetParent !== null) || box.querySelector("input[type=text], input:not([type])");
+    step(`Ô giá mới: id=${input.id || "-"} name=${input.name || "-"} (đang ${input.value})`);
     input.focus();
-    input.value = String(newPrice);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, String(newPrice));
+    if (window.jQuery) window.jQuery(input).val(String(newPrice));
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
     input.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+    input.blur();
     const okBtn = [...box.querySelectorAll("button, a, input[type=button], input[type=submit], span")].find((b) => /^thay đổi giá$/i.test((b.innerText || b.value || "").trim()));
     if (!okBtn) return done(false, 'Không thấy nút "Thay đổi giá".');
     const oldAlert = window.alert;
+    const oldConfirm = window.confirm;
     window.alert = (m) => step(`Bonbanh báo: ${m}`);
-    okBtn.click();
+    window.confirm = (m) => { step(`Bonbanh hỏi: ${m} → OK`); return true; };
+    // Bấm đúng nút (nếu chữ nằm trong span thì bấm phần tử bao ngoài là nút)
+    const clickable = okBtn.closest("button, a, input") || okBtn;
+    step(`Nút: <${clickable.tagName.toLowerCase()}> onclick=${(clickable.getAttribute("onclick") || "-").slice(0, 80)}`);
+    clickable.click();
     step(`Nhập ${newPrice} triệu → bấm "Thay đổi giá"`);
     await sleep(3000);
+    // Khung còn mở → thử thêm: jQuery click, rồi Enter trong ô giá
+    const stillOpen = () => [...document.querySelectorAll("div")].some((d) => d.offsetParent !== null && /điều chỉnh giá bán/i.test(d.textContent) && d.contains(input));
+    if (stillOpen() && window.jQuery) {
+      window.jQuery(clickable).trigger("click");
+      step("Khung còn mở → bấm lại bằng jQuery");
+      await sleep(2500);
+    }
+    if (stillOpen()) {
+      input.focus();
+      for (const type of ["keydown", "keypress", "keyup"]) input.dispatchEvent(new KeyboardEvent(type, { key: "Enter", keyCode: 13, which: 13, bubbles: true }));
+      step("Khung còn mở → nhấn Enter");
+      await sleep(2500);
+    }
     window.alert = oldAlert;
+    window.confirm = oldConfirm;
+    const leftText = [...document.querySelectorAll("div")].filter((d) => d.offsetParent !== null && /điều chỉnh giá bán/i.test(d.textContent)).map((d) => d.innerText).sort((a, b) => a.length - b.length)[0];
+    if (leftText) step(`Khung vẫn mở: ${leftText.replace(/\s+/g, " ").slice(0, 200)}`);
     // Kiểm tra lại giá trên trang
     try {
       const pageIndex = pages.findIndex((doc) => readListings(doc).some((x) => x.id === target.id));
       const url = pageIndex <= 0 ? "/my-bonbanh" : `/my-bonbanh/page,${pageIndex + 1}`;
-      const doc = new DOMParser().parseFromString(await (await fetch(url, { credentials: "include" })).text(), "text/html");
+      const doc = new DOMParser().parseFromString(await (await fetch(url + "?t=" + Date.now(), { credentials: "include", cache: "no-store" })).text(), "text/html");
       const again = readListings(doc).find((x) => x.id === target.id);
       if (again && again.price !== newPrice) return done(false, `Đã bấm "Thay đổi giá" nhưng Bonbanh vẫn hiện ${again.price} triệu.`);
     } catch { /* không kiểm lại được thì coi như xong */ }
