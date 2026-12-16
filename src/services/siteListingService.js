@@ -115,7 +115,7 @@ Thông tin xe:
 - Đã đi: ${km ? km.toLocaleString("vi-VN") + " km" : "?"}
 - ${specs.gearbox}, ${specs.fuel}, ${specs.seats} chỗ, ${specs.origin}
 - Bảo hành: ${car.warranty || "Toyota Sure"}; pháp lý: ${car.legal || "?"}
-- Cam kết: ${meta.accidentFree !== false ? "không tai nạn, " : ""}${meta.floodFree !== false ? "không ngập nước, " : ""}${meta.engineOriginal !== false ? "động cơ hộp số nguyên bản" : ""} (KHÔNG cam kết odo)
+- Cam kết: ${meta.accidentFree !== false ? "không tai nạn, " : ""}${meta.floodFree !== false ? "không ngập nước, " : ""}${meta.engineOriginal !== false ? "động cơ hộp số nguyên bản" : ""}
 - Ghi chú của người bán: ${car.notes || "(không có)"}
 - Người bán: Toyota Sure (xe đã qua sử dụng chính hãng Toyota, kiểm định 176 hạng mục)
 
@@ -125,7 +125,7 @@ QUY ĐỊNH BẮT BUỘC (vi phạm là tin bị từ chối):
 - TUYỆT ĐỐI KHÔNG ghi số điện thoại, Zalo, email, link, địa chỉ web
 - TUYỆT ĐỐI KHÔNG ghi giá xe hay con số tiền
 - KHÔNG ghi tên đại lý, showroom hay địa chỉ cụ thể (không ghi "Mỹ Đình"); chỉ nói chung là "Toyota Sure"
-- KHÔNG cam kết hay ghi "odo chuẩn"
+- KHÔNG nhắc gì đến odo / số km trên đồng hồ ngoài con số km đã đi (không viết "odo chuẩn", không viết "không cam kết odo")
 - Không viết hoa toàn bộ, không dùng biểu tượng cảm xúc, không câu quảng cáo lố
 - Chỉ trả về nội dung mô tả, không tiêu đề, không giải thích`;
 

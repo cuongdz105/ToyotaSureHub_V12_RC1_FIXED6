@@ -154,7 +154,8 @@ export function sanitizeListingDescription(text) {
     // Không ghi tên đại lý cụ thể (Bonbanh không cho) → chỉ để "Toyota Sure"
     .replace(/toyota\s+(sure\s+)?mỹ\s*đình/gi, "Toyota Sure")
     .replace(/\s*(tại|ở)?\s*mỹ\s*đình/gi, "")
-    // Không cam kết odo
+    // Không nhắc cam kết odo (cả "odo chuẩn" lẫn "không cam kết số km")
+    .replace(/(?:^|\n)[^\n]*(cam kết|đảm bảo)[^\n]*(odo|số km|công tơ|đồng hồ km)[^\n]*/gi, "")
     .replace(/,?\s*(cam kết\s*)?odo\s*(chuẩn|zin|nguyên bản)/gi, "")
     .replace(/(\+?84|0)[\s.\-]?\d{2,3}[\s.\-]?\d{3}[\s.\-]?\d{3,4}/g, "")
     .replace(/https?:\/\/\S+/gi, "")
