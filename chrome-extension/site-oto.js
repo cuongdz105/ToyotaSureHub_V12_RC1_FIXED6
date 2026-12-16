@@ -46,9 +46,14 @@ export async function fillOto(data, images, opts = {}) {
     return done(false, "no_form", "Không thấy form đăng tin oto.com.vn.");
   }
 
+  // Đóng mọi khung bật lên (kể cả khung "1/11 Đăng ảnh & video xe" tự mở khi vào trang)
   const closePopups = async () => {
-    for (const btn of document.querySelectorAll(".popup-form .btn-close")) if (vis(btn)) btn.click();
-    await sleep(400);
+    for (let round = 0; round < 3; round += 1) {
+      const btns = [...document.querySelectorAll(".popup-form .btn-close, .modal .btn-close, .modal [class*='close'], [class*='popup'] .btn-close")].filter(vis);
+      if (!btns.length) break;
+      btns.forEach((b) => b.click());
+      await sleep(400);
+    }
   };
 
   const visiblePopup = () => [...document.querySelectorAll(".popup-form")].find((p) => p.style.display !== "none" && vis(p.querySelector(".modal-dialog") || p));
@@ -184,6 +189,11 @@ export async function fillOto(data, images, opts = {}) {
     step("Tắt thông báo đầu trang");
     await sleep(600);
   }
+
+  // Trang mở sẵn khung bước 1/11 → đóng lại trước khi chọn từng ô
+  await sleep(1500);
+  await closePopups();
+  step("Đóng các khung bật lên khi mở trang");
 
   // ---------- 1. Thông số ----------
   try {

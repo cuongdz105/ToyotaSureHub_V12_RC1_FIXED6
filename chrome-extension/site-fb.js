@@ -127,6 +127,13 @@ export async function fillFbMarketplace(data, images, opts = {}) {
     }
     if (!hit) {
       step(`⚠️ ${labelName}: không thấy "${wants[0]}" (có: ${items.slice(0, 12).map(optText).join(", ")})`);
+      // Ghi cấu trúc thật của menu để dò lỗi (Facebook đổi giao diện liên tục)
+      const leaf = [...document.querySelectorAll("body *")].find((e) => !e.children.length && optText(e) === String(wants[0]));
+      const chain = [];
+      for (let n = leaf, i = 0; n && i < 8; n = n.parentElement, i += 1) {
+        chain.push(`${n.tagName.toLowerCase()}[role=${n.getAttribute("role") || "-"},sel=${n.getAttribute("aria-selected") || "-"},h=${n.clientHeight}/${n.scrollHeight}]`);
+      }
+      step(`DÒ: "${wants[0]}" ${leaf ? chain.join(" < ") : "không có trên trang"} · menu: ${currentMenu ? currentMenu.getAttribute("role") + "/" + optText(currentMenu).slice(0, 40) : "-"} · số menu mở: ${listboxes().length}`);
       if (required) missing.push(`${labelName} "${wants[0]}"`);
       await closeMenus();
       return false;
@@ -166,7 +173,7 @@ export async function fillFbMarketplace(data, images, opts = {}) {
     bodyN.includes("hatch") ? ["Hatchback", "Xe hatchback"] :
     bodyN.includes("truck") || bodyN.includes("pickup") ? ["Xe bán tải", "Xe tải", "Truck"] :
     bodyN.includes("van") ? ["Minivan", "Xe tải nhỏ", "Van"] :
-    bodyN.includes("coupe") ? ["Coupe", "Xe coupe"] :
+    bodyN.includes("coupe") ? ["Ô tô 2 cửa", "Coupe"] :
     bodyN.includes("wagon") ? ["Wagon", "Xe wagon"] : ["Khác", "Other"];
   const fuelN = norm(data.fuel);
   const fuelWants =
