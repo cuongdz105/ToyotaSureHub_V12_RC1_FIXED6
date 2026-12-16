@@ -90,6 +90,14 @@ export async function fillOto(data, images, opts = {}) {
     txtBodyType: "popup-body-type",
   };
 
+  // Khung không có trong bảng trên (vd "Chọn số chỗ") → tìm theo tiêu đề khung
+  const TITLE_OF = { txtSeat: /số chỗ/i, txtFuelType: /nhiên liệu/i };
+  for (const [inputId, re] of Object.entries(TITLE_OF)) {
+    if (POPUP_OF[inputId]) continue;
+    const pop = [...document.querySelectorAll(".popup-form")].find((p) => re.test(p.querySelector(".title")?.textContent || ""));
+    if (pop?.id) POPUP_OF[inputId] = pop.id;
+  }
+
   const openPopup = (inputId) => {
     const popupId = POPUP_OF[inputId];
     const pl = window.PostListing;
@@ -213,7 +221,10 @@ export async function fillOto(data, images, opts = {}) {
 
     await pick("txtBodyType", body, { name: "Kiểu dáng", selector: "[data-text], [data-modeldetailname]", waitItems: 3 });
     if (data.seats) {
-      await pick("txtSeat", `${data.seats} chỗ`, { name: "Số chỗ", selector: "label, .item, li", waitItems: 3 });
+      await pick("txtSeat", `${data.seats} chỗ`, { name: "Số chỗ", selector: "label, .item, li, [data-value], [data-text]", waitItems: 3, required: false });
+      // Khung số chỗ là radio + nút "Tiếp tục"
+      const seatNext = [...(visiblePopup()?.querySelectorAll("button.btn-next") || [])].find(vis);
+      if (seatNext) { seatNext.click(); await sleep(800); await closePopups(); }
     }
 
     type("txtPrice", data.price);
@@ -265,7 +276,26 @@ export async function fillOto(data, images, opts = {}) {
     files.forEach((f) => dt.items.add(f));
     input.files = dt.files;
     input.dispatchEvent(new Event("change", { bubbles: true }));
+    if (window.jQuery) window.jQuery(input).trigger("change");
     step(`Đưa ${files.length} ảnh vào ô ảnh`);
+
+    // Sau 12 giây chưa thấy ảnh nào → thử kéo-thả ảnh vào khung "Thêm ảnh"
+    await sleep(12000);
+    if (document.querySelectorAll("#uploadimage li.upload-item").length <= before) {
+      const zone =
+        [...document.querySelectorAll("*")].find((el) => el.offsetParent !== null && /^\+?\s*thêm ảnh$/i.test((el.innerText || "").trim())) ||
+        document.getElementById("uploadimage");
+      const drop = new DataTransfer();
+      files.forEach((f) => drop.items.add(f));
+      for (const type of ["dragenter", "dragover", "drop"]) {
+        const ev = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: drop });
+        (zone || document.body).dispatchEvent(ev);
+        document.getElementById("uploadimage")?.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: drop }));
+      }
+      step(`Chưa thấy ảnh → thử kéo-thả vào "${zone?.id || zone?.className || "?"}"`);
+      // ghi lại cấu trúc khung ảnh để dò lỗi
+      step("Khung ảnh: " + (document.getElementById("uploadimage")?.parentElement?.outerHTML || "").replace(/\s+/g, " ").slice(0, 700));
+    }
 
     // Chờ đủ ảnh hiện ra và có link ảnh thật (rel = đường dẫn trên máy chủ oto)
     const start = Date.now();
