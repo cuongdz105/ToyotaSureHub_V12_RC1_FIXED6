@@ -175,7 +175,9 @@ export async function fillFbMarketplace(data, images, opts = {}) {
     await choose(LABELS.body, bodyWants, { required: false });
     const clearTitle = [...document.querySelectorAll('input[type="checkbox"]')].find((c) => /quyền sở hữu rõ ràng|clean title/i.test(c.closest("label")?.innerText || c.getAttribute("aria-label") || ""));
     if (clearTitle && !clearTitle.checked) clearTitle.click();
-    await choose(LABELS.condition, ["Xuất sắc", "Rất tốt", "Excellent"], { required: false });
+    // Ông dặn: đi từ 50.000 km trở xuống → "Xuất sắc", còn lại → "Tốt"
+    const conditionWants = Number(data.km) > 0 && Number(data.km) <= 50000 ? ["Xuất sắc", "Excellent"] : ["Tốt", "Good"];
+    await choose(LABELS.condition, conditionWants, { required: false });
     await choose(LABELS.fuel, fuelWants, { required: false });
     await choose(LABELS.gearbox, gearWants, { required: false });
     const desc = [data.description, data.km ? `ODO: ${Number(data.km).toLocaleString("vi-VN")} km` : ""].filter(Boolean).join("\n\n");
