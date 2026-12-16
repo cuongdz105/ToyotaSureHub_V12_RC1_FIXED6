@@ -13,7 +13,7 @@
 import { rest, getSession } from "./supabase.js";
 import { fillBonbanh, readBonbanhResult, markSoldBonbanh } from "./site-bonbanh.js";
 import { fillOto, readOtoResult, markSoldOto } from "./site-oto.js";
-import { fillFbMarketplace, readFbMarketResult, fbLabelInfo, fbFindOption } from "./site-fb.js";
+import { fillFbMarketplace, readFbMarketResult, fbLabelInfo, fbFindOption, fbNextGroup, fbGroupChecked } from "./site-fb.js";
 
 const SITES = {
   bonbanh: {
@@ -343,9 +343,43 @@ async function runFbFlow(tabId, job, images) {
   missing = await chooseAll(b.combos, /^$/);
   await sleep(800);
 
-  // 3) Tiếp → tick nhóm → dừng chờ ông / tự đăng
+  // 3) Tiếp → chờ danh sách nhóm
   const fin = await runIn(tabId, fillFbMarketplace, [payload, [], { mode: job.mode, phase: "finish" }]);
-  return { ...(fin || { ok: false, reason: "Script không trả kết quả." }), steps: [...steps, ...((fin && fin.steps) || [])] };
+  steps.push(...((fin && fin.steps) || []));
+  if (!fin?.ok) return { ...(fin || { ok: false, reason: "Script không trả kết quả." }), steps };
+
+  // 4) Tick tối đa 20 nhóm bằng chuột thật (ưu tiên nhóm có tên dòng xe)
+  const modelKey = normText(payload.model).split(" ").filter((w) => w.length > 2).pop() || "";
+  const wanted = Number(payload.fbGroupLimit) || 20;
+  const doneNames = [];
+  const tickedNames = [];
+  try {
+    await chrome.debugger.attach(target, "1.3").catch((e) => { if (!/already attached/i.test(e.message)) throw e; });
+    for (let i = 0; i < 80 && tickedNames.length < wanted; i += 1) {
+      const g = await runIn(tabId, fbNextGroup, [modelKey, doneNames]);
+      if (!g?.found) {
+        if (!g?.scrolled) break;
+        await sleep(900);
+        continue;
+      }
+      doneNames.push(g.name);
+      await sleep(250);
+      await realClick(tabId, g.x, g.y);
+      await sleep(500);
+      if (await runIn(tabId, fbGroupChecked, [g.name])) tickedNames.push(g.name);
+    }
+  } catch (error) {
+    steps.push(`${nowTag()} ⚠️ Không tick được nhóm: ${error.message}`);
+  } finally {
+    await chrome.debugger.detach(target).catch(() => {});
+  }
+  steps.push(`${nowTag()} Tick ${tickedNames.length} nhóm: ${tickedNames.join(" · ")}`);
+
+  // 5) Dừng chờ ông bấm Đăng / tự bấm Đăng
+  const post = await runIn(tabId, fillFbMarketplace, [payload, [], { mode: job.mode, phase: "post" }]);
+  const result = { ...(post || { ok: false, reason: "Script không trả kết quả." }), steps: [...steps, ...((post && post.steps) || [])] };
+  if (result.ok) result.note = `đã tick ${tickedNames.length} nhóm`;
+  return result;
 }
 
 // ---------------- Xe đã bán → chuyển tin về Đã bán ----------------

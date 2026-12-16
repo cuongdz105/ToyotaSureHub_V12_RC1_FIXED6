@@ -342,12 +342,29 @@ export async function fillOto(data, images, opts = {}) {
   nextBtn.click();
   step('Bấm "Tiếp tục"');
   await sleep(2500);
-  // Nếu oto.com.vn bật khung từng bước (x/11) thay vì khung "Chọn loại tin" → còn ô thiếu
-  const wizard = [...document.querySelectorAll(".popup-form, .modal")].find((p) => vis(p) && /\d+\/1\d/.test(p.querySelector(".step")?.textContent || p.innerText.slice(0, 20)));
-  if (wizard && !/chọn loại tin/i.test(wizard.innerText)) {
-    const title = (wizard.querySelector(".title")?.textContent || wizard.innerText.split("\n").slice(0, 2).join(" ")).trim();
-    await closePopups();
-    return done(false, "missing", `oto.com.vn báo còn thiếu ở bước "${title}" — ông xem Chi tiết các bước.`);
+  // oto.com.vn có thể bật khung từng bước (x/11) thay vì khung "Chọn loại tin".
+  // Các ô trong khung đã có sẵn dữ liệu vừa điền → bấm "Tiếp tục" lần lượt từng bước
+  // cho tới khi hiện khung "Chọn loại tin đăng". Bước nào bấm 2 lần không qua → báo.
+  const wizardNow = () =>
+    [...document.querySelectorAll(".popup-form")].find((p) => p.style.display !== "none" && vis(p.querySelector(".modal-dialog") || p) && /\d+\/1\d/.test(p.querySelector(".step")?.textContent || ""));
+  const typeModalOpen = () => [...document.querySelectorAll("body *")].some((el) => !el.children.length && vis(el) && /^tin thường$/i.test(el.textContent.trim()));
+  let lastStep = "";
+  let sameCount = 0;
+  for (let i = 0; i < 14 && !typeModalOpen(); i += 1) {
+    const w = wizardNow();
+    if (!w) { await sleep(700); continue; }
+    const stepNo = (w.querySelector(".step")?.textContent || "").trim();
+    const title = (w.querySelector(".title")?.textContent || "").trim();
+    if (stepNo === lastStep) sameCount += 1; else { sameCount = 0; lastStep = stepNo; step(`Khung từng bước ${stepNo} "${title}" → bấm Tiếp tục`); }
+    if (sameCount >= 2) {
+      const warn = [...w.querySelectorAll("*")].filter((e) => vis(e) && !e.children.length && /vui lòng|bắt buộc|chưa|tối thiểu|ít nhất/i.test(e.textContent)).map((e) => e.textContent.trim()).slice(0, 3).join(" | ");
+      await closePopups();
+      return done(false, "missing", `oto.com.vn không cho qua bước ${stepNo} "${title}"${warn ? ` (${warn})` : ""} — ông xem cửa sổ oto.com.vn.`);
+    }
+    const btn = [...w.querySelectorAll("button, a")].filter(vis).find((b) => /^tiếp tục$/i.test((b.innerText || "").trim()) || b.classList.contains("btn-next"));
+    if (!btn) { await closePopups(); return done(false, "missing", `Khung bước ${stepNo} "${title}" không có nút Tiếp tục.`); }
+    btn.click();
+    await sleep(1500);
   }
 
   const TITLES = ["tin thuong", "tin vip", "tin vip dac biet", "tin uu tien"];
