@@ -456,13 +456,30 @@ export async function markSoldOto(data, opts = {}) {
     const inputs = [...box.querySelectorAll("input")].filter((i) => i.offsetParent !== null && !i.readOnly && !i.disabled);
     const input = inputs.find((i) => !i.value) || inputs[inputs.length - 1];
     if (!input) return done(false, 'Không thấy ô "Giá mới".');
-    const vnd = String(newPrice * 1000000);
-    input.focus();
+    // Ô "Giá mới" tự thêm đuôi ".000" phía sau (ông thấy bị thừa số 0) →
+    // đếm số nhóm ".000" của đuôi để biết phải gõ bao nhiêu chữ số
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
-    setter.call(input, vnd);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-    input.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+    const setVal = (v) => {
+      input.focus();
+      setter.call(input, String(v));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+    };
+    const warned = () =>
+      [...box.parentElement.querySelectorAll("*")].some((el) => el.offsetParent !== null && !el.children.length && /vui lòng nhập giá/i.test(el.textContent));
+    const vndFull = newPrice * 1000000;
+    const candidates = [vndFull / 1000, newPrice, vndFull];
+    let vnd = "";
+    for (const value of candidates) {
+      setVal(value);
+      await sleep(700);
+      const suffix = ((input.parentElement?.innerText || "").match(/((?:\.000)+)/) || [])[1] || "";
+      const shown = Number(String(input.value).replace(/\D/g, "")) * Math.pow(1000, suffix.length / 4);
+      step(`Thử gõ ${value} → ô hiện "${input.value}${suffix}"${warned() ? " (bị báo lỗi)" : ""}`);
+      if (!warned() && (!suffix || shown === vndFull)) { vnd = String(value); break; }
+    }
+    if (!vnd) return done(false, `oto.com.vn không nhận giá ${newPrice} triệu (đã thử 3 cách gõ).`);
     // Nút "Sửa" nằm ở chân khung, ngoài phần chứa ô nhập → nới dần ra ngoài để tìm
     const findOk = (scope) =>
       [...scope.querySelectorAll("button, a, input[type=button], input[type=submit], div, span")]
@@ -479,7 +496,7 @@ export async function markSoldOto(data, opts = {}) {
     window.alert = (m) => step(`oto.com.vn báo: ${m}`);
     window.confirm = (m) => { step(`oto.com.vn hỏi: ${m} → OK`); return true; };
     okBtn.click();
-    step(`Nhập ${Number(vnd).toLocaleString("vi-VN")} đ → bấm "Sửa"`);
+    step(`Nhập ${vnd} → bấm "Sửa"`);
     await sleep(5000);
     window.alert = oldAlert;
     window.confirm = oldConfirm;

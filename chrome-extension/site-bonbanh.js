@@ -414,7 +414,20 @@ export async function markSoldBonbanh(data, opts = {}) {
     step(`Nút: <${clickable.tagName.toLowerCase()}> onclick=${(clickable.getAttribute("onclick") || "-").slice(0, 80)}`);
     clickable.click();
     step(`Nhập ${newPrice} triệu → bấm "Thay đổi giá"`);
-    await sleep(5000);
+    await sleep(3000);
+    // Khung còn mở → thử thêm: jQuery click, rồi Enter trong ô giá
+    const stillOpen = () => [...document.querySelectorAll("div")].some((d) => d.offsetParent !== null && /điều chỉnh giá bán/i.test(d.textContent) && d.contains(input));
+    if (stillOpen() && window.jQuery) {
+      window.jQuery(clickable).trigger("click");
+      step("Khung còn mở → bấm lại bằng jQuery");
+      await sleep(2500);
+    }
+    if (stillOpen()) {
+      input.focus();
+      for (const type of ["keydown", "keypress", "keyup"]) input.dispatchEvent(new KeyboardEvent(type, { key: "Enter", keyCode: 13, which: 13, bubbles: true }));
+      step("Khung còn mở → nhấn Enter");
+      await sleep(2500);
+    }
     window.alert = oldAlert;
     window.confirm = oldConfirm;
     const leftText = [...document.querySelectorAll("div")].filter((d) => d.offsetParent !== null && /điều chỉnh giá bán/i.test(d.textContent)).map((d) => d.innerText).sort((a, b) => a.length - b.length)[0];
