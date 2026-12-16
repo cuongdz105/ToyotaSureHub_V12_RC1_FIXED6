@@ -1,6 +1,6 @@
 import { supabase } from "../lib/supabase";
 import { logPriceChange } from "./reportService";
-import { queueMarkSold } from "./siteListingService";
+import { queueMarkSold, queuePriceUpdate } from "./siteListingService";
 
 
 // ==========================================
@@ -462,6 +462,11 @@ export async function updateCarInSupabase(
     logPriceChange(id, Number(updatedData.price)).catch((error) => {
       console.error("Lỗi ghi lịch sử giá:", error);
     });
+  }
+
+  // 💰 Đổi giá → tiện ích đổi giá trên Bonbanh / oto.com.vn
+  if (priceChanged && updated.status !== SOLD_STATUS) {
+    await queuePriceUpdate(id, currentCar.price, updatedData.price);
   }
 
   // Sửa xe sang "Đã bán" → chuyển tin web rao vặt về Đã bán

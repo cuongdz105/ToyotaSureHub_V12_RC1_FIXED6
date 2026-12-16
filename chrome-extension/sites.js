@@ -197,6 +197,7 @@ async function recoverStuck() {
 async function runJob(job) {
   const site = SITES[job.site];
   if ((job.action || "post") === "mark_sold") return runMarkSold(job, site);
+  if (job.action === "update_price") return runUpdatePrice(job, site);
   const label = `${site.label} · ${job.payload?.model || ""} ${job.payload?.year || ""}`;
   await log(`🌐 Bắt đầu điền tin ${label}`);
 
@@ -278,6 +279,40 @@ async function runMarkSold(job, site) {
   await patchJob(job, { status: "manual_ready", error_reason: "" }, `🟠 Đã mở ${site.label} — ông bấm "Đã bán" cho tin này rồi bấm "Đã chuyển Đã bán rồi" trên app`);
   notify(`Xe đã bán: chuyển tin ${site.label}`, `${label}: tiện ích đã mở trang, ông bấm "Đã bán" giúp.`);
   return { ok: true, reason: `Đã mở ${site.label} để ông chuyển Đã bán.` };
+}
+
+// ---------------- Đổi giá trên ToyotaSureHub → đổi giá trên web ----------------
+
+async function runUpdatePrice(job, site) {
+  const p = job.payload || {};
+  const label = `${site.label} · ${p.model || ""} ${p.year || ""}: ${p.oldPrice} → ${p.newPrice} triệu`;
+  if (!site.markSold) {
+    await patchJob(job, { status: "cancelled" }, `ℹ️ ${site.label} không cần đổi giá`);
+    return { ok: true, reason: "" };
+  }
+  let opened = null;
+  let result;
+  try {
+    opened = await openPage(site.manageUrl, false);
+    result = await runIn(opened.tabId, site.markSold, [p, { listingUrl: job.listing_url || "", action: "price" }]);
+  } catch (error) {
+    result = { ok: false, reason: error.message, steps: [] };
+  }
+  const steps = (result?.steps || []).slice(-25);
+  if (result?.ok) {
+    await patchJob(job, { status: "success", error_reason: "", payload: { ...p, lastSteps: steps } }, `✅ Đã đổi giá ${site.label}${result.note ? ` (${result.note})` : ""}: ${p.oldPrice} → ${p.newPrice} triệu`);
+    await log(`💰 ${label}`);
+    if (opened) setTimeout(() => chrome.windows.remove(opened.windowId).catch(() => {}), 4000);
+    return { ok: true, reason: `Đã đổi giá ${site.label}.` };
+  }
+  if (p.searchOnly && /^Không thấy tin/.test(result?.reason || "")) {
+    await patchJob(job, { status: "cancelled", error_reason: "", payload: { ...p, lastSteps: steps } }, `ℹ️ Không có tin ${site.label} nào của xe này — bỏ qua`);
+    if (opened) chrome.windows.remove(opened.windowId).catch(() => {});
+    return { ok: true, reason: "Không có tin để đổi giá." };
+  }
+  await patchJob(job, { status: "manual_ready", error_reason: result?.reason || "Không tự đổi giá được", payload: { ...p, lastSteps: steps } }, `⚠️ ${result?.reason || "Không tự đổi giá được"} — ông đổi tay giúp`);
+  notify(`Đổi giá: ông đổi tay tin ${site.label}`, `${label}. ${result?.reason || ""}`);
+  return { ok: false, reason: result?.reason || "" };
 }
 
 // ---------------- Canh tab sau khi bấm Đăng tin ----------------

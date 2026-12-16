@@ -218,7 +218,7 @@ function SiteListingPanel({ car }) {
             return (
               <div key={listing.id} style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: 10, fontSize: 13, display: "grid", gap: 4 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                  <b>{listing.action === "mark_sold" ? "🔴 Chuyển Đã bán · " : ""}{SITE_LABELS[listing.site]}</b>
+                  <b>{listing.action === "mark_sold" ? "🔴 Chuyển Đã bán · " : listing.action === "update_price" ? `💰 Đổi giá ${listing.payload?.oldPrice} → ${listing.payload?.newPrice} tr · ` : ""}{SITE_LABELS[listing.site]}</b>
                   <span style={{ color: st.color, fontWeight: 700 }}>{st.label}</span>
                 </div>
                 <div style={{ color: "#64748b" }}>{new Date(listing.created_at).toLocaleString("vi-VN")}</div>
@@ -235,11 +235,11 @@ function SiteListingPanel({ car }) {
                   {["failed", "manual_ready", "cancelled", "review"].includes(listing.status) && (
                     <button type="button" style={btn("#dbeafe", "#1e40af")} onClick={() => handleRetry(listing)}>🔁 Thử lại</button>
                   )}
-                  {listing.action !== "mark_sold" && ["pending", "review", "manual_ready"].includes(listing.status) && (
+                  {(listing.action || "post") === "post" && ["pending", "review", "manual_ready"].includes(listing.status) && (
                     <button type="button" style={btn("#f1f5f9", "#334155")} onClick={() => handleCancel(listing)}>Huỷ</button>
                   )}
                   {["review", "manual_ready"].includes(listing.status) && (
-                    <button type="button" style={btn("#dcfce7", "#166534")} onClick={() => handleConfirm(listing)}>{listing.action === "mark_sold" ? "Đã chuyển Đã bán rồi" : "Tin đã lên rồi"}</button>
+                    <button type="button" style={btn("#dcfce7", "#166534")} onClick={() => handleConfirm(listing)}>{listing.action === "mark_sold" ? "Đã chuyển Đã bán rồi" : listing.action === "update_price" ? "Đã đổi giá rồi" : "Tin đã lên rồi"}</button>
                   )}
                 </div>
               </div>
