@@ -240,68 +240,76 @@ export async function fillFbMarketplace(data, images, opts = {}) {
     fuelN.includes("dien") ? ["Chạy thuần động cơ điện", "Điện"] : ["Xăng", "Gasoline"];
   const gearWants = norm(data.gearbox).includes("tay") ? ["Hộp số sàn", "Số sàn", "Manual"] : ["Hộp số tự động", "Tự động", "Automatic"];
 
-  // phase "fields": ảnh + ô gõ chữ, còn các ô chọn (Năm, Kiểu thân xe...) trả về để
-  //   tiện ích bấm bằng chuột "thật" (chrome.debugger) — Facebook bỏ qua cú bấm giả
-  // phase "finish": chờ nút Tiếp, tick nhóm, đăng/dừng
+  // Các bước (tiện ích chạy lần lượt, xen giữa là bấm chuột thật cho các ô chọn,
+  // vì Facebook bỏ qua cú bấm giả và chỉ hiện ô "Số dặm" SAU KHI đã chọn Năm):
+  //   "images" : thêm ảnh + vị trí → trả về ô chọn Loại xe, Năm
+  //   "text"   : Hãng, Mẫu xe, Số dặm, Giá, giấy tờ, Mô tả → trả về ô chọn còn lại
+  //   "finish" : chờ nút Tiếp, tick nhóm, đăng/dừng
+  //   "all"    : làm hết bằng cú bấm giả (cách cũ)
   const phase = opts.phase || "all";
   const combos = [];
   const pickCombo = async (labelName, wants, o = {}) => {
-    if (phase === "fields") { combos.push({ label: labelName, wants }); return true; }
+    if (phase !== "all") { combos.push({ label: labelName, wants }); return true; }
     return choose(labelName, wants, o);
   };
 
-  if (phase !== "finish") {
-  // ---------- 1. Ảnh trước (Facebook cần thời gian tải) ----------
-  try {
-    const input = [...document.querySelectorAll('input[type="file"]')].find((i) => /image/.test(i.accept || ""));
-    if (!input) return done(false, "no_upload", "Không thấy ô thêm ảnh.");
-    const files = images.map((img, index) => {
-      const bin = atob(img.b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-      return new File([bytes], `xe-${index + 1}.jpg`, { type: img.type || "image/jpeg" });
-    });
-    const dt = new DataTransfer();
-    files.forEach((f) => dt.items.add(f));
-    input.files = dt.files;
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-    step(`Đưa ${files.length} ảnh vào Marketplace`);
-    await sleep(3000);
-  } catch (error) {
-    return done(false, "upload", "Lỗi thêm ảnh: " + error.message);
+  if (phase === "all" || phase === "images") {
+    // ---------- 1. Ảnh trước (Facebook cần thời gian tải) ----------
+    try {
+      const input = [...document.querySelectorAll('input[type="file"]')].find((i) => /image/.test(i.accept || ""));
+      if (!input) return done(false, "no_upload", "Không thấy ô thêm ảnh.");
+      const files = images.map((img, index) => {
+        const bin = atob(img.b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+        return new File([bytes], `xe-${index + 1}.jpg`, { type: img.type || "image/jpeg" });
+      });
+      const dt = new DataTransfer();
+      files.forEach((f) => dt.items.add(f));
+      input.files = dt.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      step(`Đưa ${files.length} ảnh vào Marketplace`);
+      await sleep(3000);
+    } catch (error) {
+      return done(false, "upload", "Lỗi thêm ảnh: " + error.message);
+    }
+    try {
+      if (!/xe hơi|ô tô|car/i.test(labelFor(LABELS.vehicleType)?.innerText || "")) await pickCombo(LABELS.vehicleType, ["Xe hơi/Xe tải", "Ô tô/xe tải", "Car/Truck"]);
+      await sleep(800);
+      const locInput = labelFor(LABELS.location)?.querySelector("input");
+      if (locInput && !locInput.value.trim()) await typeInto(LABELS.location, data.location || "Hà Nội", { pickOption: true, required: false });
+      await pickCombo(LABELS.year, [String(data.year || "")]);
+    } catch (error) {
+      return done(false, "fill", "Lỗi khi điền form: " + error.message);
+    }
+    if (phase === "images") return done(true, "images", "", { combos });
   }
 
-  // ---------- 2. Thông số ----------
-  try {
-    if (!/xe hơi|ô tô|car/i.test(labelFor(LABELS.vehicleType)?.innerText || "")) await pickCombo(LABELS.vehicleType, ["Xe hơi/Xe tải", "Ô tô/xe tải", "Car/Truck"]);
-    await sleep(800);
-    const locLabel = labelFor(LABELS.location);
-    const locInput = locLabel?.querySelector("input");
-    if (locInput && !locInput.value.trim()) await typeInto(LABELS.location, data.location || "Hà Nội", { pickOption: true, required: false });
-    await pickCombo(LABELS.year, [String(data.year || "")]);
-    await typeInto(LABELS.make, data.brand || "Toyota", { pickOption: true });
-    await typeInto(LABELS.model, String(data.model || "").slice(0, 60));
-    await typeInto(LABELS.mileage, data.km || 0);
-    // Ông dặn: giá Marketplace chỉ để số đầu tiên (650 triệu → 6 đ) để khách nhắn hỏi giá
-    const firstDigit = String(Math.round(Number(data.price) || 0)).replace(/^0+/, "").charAt(0) || "1";
-    await typeInto(LABELS.price, firstDigit);
-    await pickCombo(LABELS.body, bodyWants, { required: false });
-    const clearTitle = [...document.querySelectorAll('input[type="checkbox"]')].find((c) => /quyền sở hữu rõ ràng|clean title/i.test(c.closest("label")?.innerText || c.getAttribute("aria-label") || ""));
-    if (clearTitle && !clearTitle.checked) clearTitle.click();
-    // Ông dặn: đi từ 50.000 km trở xuống → "Xuất sắc", còn lại → "Tốt"
-    const conditionWants = Number(data.km) > 0 && Number(data.km) <= 50000 ? ["Xuất sắc", "Excellent"] : ["Tốt", "Good"];
-    await pickCombo(LABELS.condition, conditionWants, { required: false });
-    await pickCombo(LABELS.fuel, fuelWants, { required: false });
-    await pickCombo(LABELS.gearbox, gearWants, { required: false });
-    const desc = [data.description, data.km ? `ODO: ${Number(data.km).toLocaleString("vi-VN")} km` : ""].filter(Boolean).join("\n\n");
-    await typeInto(LABELS.description, desc);
-  } catch (error) {
-    return done(false, "fill", "Lỗi khi điền form: " + error.message);
+  if (phase === "all" || phase === "text") {
+    try {
+      await typeInto(LABELS.make, data.brand || "Toyota", { pickOption: true });
+      await typeInto(LABELS.model, String(data.model || "").slice(0, 60));
+      await typeInto(LABELS.mileage, data.km || 0);
+      // Ông dặn: giá Marketplace chỉ để số đầu tiên (650 triệu → 6 đ) để khách nhắn hỏi giá
+      const firstDigit = String(Math.round(Number(data.price) || 0)).replace(/^0+/, "").charAt(0) || "1";
+      await typeInto(LABELS.price, firstDigit);
+      await pickCombo(LABELS.body, bodyWants, { required: false });
+      const clearTitle = [...document.querySelectorAll('input[type="checkbox"]')].find((c) => /quyền sở hữu rõ ràng|clean title/i.test(c.closest("label")?.innerText || c.getAttribute("aria-label") || ""));
+      if (clearTitle && !clearTitle.checked) clearTitle.click();
+      // Ông dặn: đi từ 50.000 km trở xuống → "Xuất sắc", còn lại → "Tốt"
+      const conditionWants = Number(data.km) > 0 && Number(data.km) <= 50000 ? ["Xuất sắc", "Excellent"] : ["Tốt", "Good"];
+      await pickCombo(LABELS.condition, conditionWants, { required: false });
+      await pickCombo(LABELS.fuel, fuelWants, { required: false });
+      await pickCombo(LABELS.gearbox, gearWants, { required: false });
+      const desc = [data.description, data.km ? `ODO: ${Number(data.km).toLocaleString("vi-VN")} km` : ""].filter(Boolean).join("\n\n");
+      await typeInto(LABELS.description, desc);
+    } catch (error) {
+      return done(false, "fill", "Lỗi khi điền form: " + error.message);
+    }
+    if (!data.price) missing.push("Giá");
+    if (missing.length) return done(false, "missing", "Thiếu/không khớp: " + missing.join(", "));
+    if (phase === "text") return done(true, "text", "", { combos });
   }
-  if (!data.price) missing.push("Giá");
-  if (missing.length) return done(false, "missing", "Thiếu/không khớp: " + missing.join(", "));
-  if (phase === "fields") return done(true, "fields", "", { combos });
-  } // hết phần điền (phase !== "finish")
 
   // ---------- 3. Chờ nút "Tiếp" sáng (ảnh tải xong) ----------
   const findBtn = (re) =>
