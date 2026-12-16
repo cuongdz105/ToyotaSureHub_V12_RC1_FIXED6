@@ -115,15 +115,17 @@ Thông tin xe:
 - Đã đi: ${km ? km.toLocaleString("vi-VN") + " km" : "?"}
 - ${specs.gearbox}, ${specs.fuel}, ${specs.seats} chỗ, ${specs.origin}
 - Bảo hành: ${car.warranty || "Toyota Sure"}; pháp lý: ${car.legal || "?"}
-- Cam kết: ${meta.accidentFree !== false ? "không tai nạn, " : ""}${meta.floodFree !== false ? "không ngập nước, " : ""}${meta.engineOriginal !== false ? "động cơ hộp số nguyên bản" : ""}
+- Cam kết: ${meta.accidentFree !== false ? "không tai nạn, " : ""}${meta.floodFree !== false ? "không ngập nước, " : ""}${meta.engineOriginal !== false ? "động cơ hộp số nguyên bản" : ""} (KHÔNG cam kết odo)
 - Ghi chú của người bán: ${car.notes || "(không có)"}
-- Người bán: showroom Toyota Sure Mỹ Đình (xe đã qua sử dụng chính hãng Toyota, kiểm định 176 hạng mục)
+- Người bán: Toyota Sure (xe đã qua sử dụng chính hãng Toyota, kiểm định 176 hạng mục)
 
 QUY ĐỊNH BẮT BUỘC (vi phạm là tin bị từ chối):
 - Tiếng Việt CÓ DẤU, giọng tư vấn chuyên nghiệp, chân thật
 - Dài 400–900 ký tự, chia dòng ngắn, có thể dùng gạch đầu dòng "-"
 - TUYỆT ĐỐI KHÔNG ghi số điện thoại, Zalo, email, link, địa chỉ web
 - TUYỆT ĐỐI KHÔNG ghi giá xe hay con số tiền
+- KHÔNG ghi tên đại lý, showroom hay địa chỉ cụ thể (không ghi "Mỹ Đình"); chỉ nói chung là "Toyota Sure"
+- KHÔNG cam kết hay ghi "odo chuẩn"
 - Không viết hoa toàn bộ, không dùng biểu tượng cảm xúc, không câu quảng cáo lố
 - Chỉ trả về nội dung mô tả, không tiêu đề, không giải thích`;
 
