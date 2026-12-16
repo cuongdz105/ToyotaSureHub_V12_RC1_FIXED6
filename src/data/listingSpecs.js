@@ -100,8 +100,10 @@ export function guessListingSpecs(car = {}) {
 
   let fuel = spec.fuel || "Xăng";
   if (/hev|hybrid/.test(version)) fuel = "Hybrid";
-  else if (/dau|diesel|\b2\.4\b|\b2\.8\b/.test(version) && /fortuner|hilux|innova|hiace/.test(norm(car.model))) fuel = "Dầu Diesel";
-  else if (/xang|\b2\.7\b/.test(version)) fuel = "Xăng";
+  // "2.7V", "2.7 AT" là máy xăng; "2.4", "2.8" (Fortuner/Hilux/Hiace) là máy dầu.
+  // Không dùng \b sau số vì "2.7V" dính chữ ngay sau.
+  else if (/xang|(^|[^\d.])2\.7/.test(version)) fuel = "Xăng";
+  else if (/dau|diesel/.test(version) || (/(^|[^\d.])(2\.4|2\.5|2\.8|3\.0)/.test(version) && /fortuner|hilux|hiace/.test(norm(car.model)))) fuel = "Dầu Diesel";
 
   const gearbox = /\bmt\b|so san|so tay|\bm\/t\b/.test(version) ? "Số tay" : "Số tự động";
 
@@ -154,8 +156,9 @@ export function sanitizeListingDescription(text) {
     // Không ghi tên đại lý cụ thể (Bonbanh không cho) → chỉ để "Toyota Sure"
     .replace(/toyota\s+(sure\s+)?mỹ\s*đình/gi, "Toyota Sure")
     .replace(/\s*(tại|ở)?\s*mỹ\s*đình/gi, "")
-    // Không cam kết odo
+    // Không nhắc cam kết odo (cả "odo chuẩn" lẫn "không cam kết số km")
     .replace(/,?\s*(cam kết\s*)?odo\s*(chuẩn|zin|nguyên bản)/gi, "")
+    .replace(/(?:^|\n)[^\n]*(cam kết|đảm bảo)[^\n]*(odo|số km|công tơ|đồng hồ km)[^\n]*/gi, "")
     .replace(/(\+?84|0)[\s.\-]?\d{2,3}[\s.\-]?\d{3}[\s.\-]?\d{3,4}/g, "")
     .replace(/https?:\/\/\S+/gi, "")
     .replace(/\b\d{2,4}(?:[.,]\d{3})*\s*(?:triệu|tr|tỷ|vnđ|vnd)\b/gi, "")
