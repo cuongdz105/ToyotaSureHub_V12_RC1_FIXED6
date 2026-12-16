@@ -94,3 +94,29 @@ các nhóm có **dòng xe** trong tên (vd "camry"), thiếu thì dùng **từ k
 - Trước mỗi lần nhận job, nếu nick đang đăng nhập khác nick đã gắn → **tự tắt tự động đăng** và báo lỗi, không nhận job.
 - Job ghi thêm `payload.postedByFbUid` = UID thực sự đã đăng.
 - Sau khi cập nhật: mỗi hồ sơ Chrome phải mở tiện ích, chọn đúng tài khoản và bấm **Lưu cài đặt** một lần thì mới chạy lại.
+
+## 🌐 v1.3.0 — Đăng tin Bonbanh
+
+1. Supabase → SQL Editor → chạy file `supabase/migrations/20261215_site_listings.sql` (1 lần).
+2. Deploy webapp mới. Trang chi tiết xe có thêm thẻ **🌐 Đăng web rao vặt**.
+3. `chrome://extensions` → bấm ↻ tải lại tiện ích.
+4. Ở **1 hồ sơ Chrome đã đăng nhập Bonbanh**: mở tiện ích → tick **🌐 Đăng tin Bonbanh ở Chrome này**.
+   Công tắc này chạy riêng, không cần bật công tắc Facebook.
+
+Dùng: trang xe → chỉnh thông số/mô tả → **📤 Gửi cho tiện ích**. Trong 1–2 phút tiện ích mở Bonbanh,
+điền form, tải 10 ảnh đầu (tự thu nhỏ dưới 1800px).
+- Chế độ **👀 Điền xong dừng lại**: ông xem rồi tự bấm *Đăng tin*. Tiện ích thấy trang chuyển thì báo ✅ về app.
+- Chế độ **🚀 Tự bấm Đăng tin**: tiện ích tự bấm.
+- Đóng cửa sổ mà chưa đăng → tin chuyển 🟠 "ông kiểm tra"; nếu đã đăng thì bấm **Tin đã lên rồi** trong app.
+
+### oto.com.vn (cùng bản 1.3.0)
+- Chrome bật "🌐 Đăng tin web" phải đăng nhập **cả Bonbanh và oto.com.vn**, và tài khoản oto.com.vn đã có sẵn tên + SĐT người bán.
+- Tự chọn Hãng/Dòng/Năm/Phiên bản (không khớp thì "Phiên bản khác"), màu, hộp số, nhiên liệu, kiểu dáng, số chỗ, km, giá, tiêu đề phụ, mô tả, tối đa 20 ảnh.
+- Chế độ tự đăng: bấm "Tiếp tục" → chọn **Tin thường** (hoặc VIP nếu chọn trong app) → "Thanh toán".
+
+### Facebook Marketplace (cùng bản 1.3.0)
+- Hồ sơ Chrome bật "🌐 Đăng tin web" phải đăng nhập Facebook.
+- Tự thêm ảnh (tối đa 20), chọn Loại xe, Năm, gõ Hãng/Mẫu xe/Số km/Giá (VNĐ), Kiểu thân xe, Tình trạng (Xuất sắc), Nhiên liệu, Hộp số, Mô tả (kèm dòng ODO km).
+- Ô "Số dặm đã đi" điền số km (người Việt quen đọc km), mô tả có ghi rõ ODO km.
+- Chờ duyệt: dừng khi nút "Tiếp" sáng; Tự đăng: bấm "Tiếp" → "Đăng".
+- Xe đã bán: tiện ích mở trang "Bán hàng" Marketplace, ông bấm "Đánh dấu là đã bán".

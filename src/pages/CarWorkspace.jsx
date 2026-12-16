@@ -22,6 +22,7 @@ import CarActionBar from "../components/CarWorkspace/CarActionBar";
 import CarInfo from "../components/CarWorkspace/CarInfo";
 import { generateAll } from "../services/aiBatchService";
 import MarketingCenter from "../components/CarWorkspace/MarketingCenter";
+import SiteListingPanel from "../components/CarWorkspace/SiteListingPanel";
 import WorkspaceCard from "../components/CarWorkspace/Card/WorkspaceCard";
 import AICenter from "../components/CarWorkspace/AICenter";
 
@@ -1183,6 +1184,15 @@ ${ai.thumbnail || "Chưa có"}
               car
             }
           />
+
+        </WorkspaceCard>
+
+
+        <WorkspaceCard
+          title="🌐 Đăng web rao vặt"
+        >
+
+          <SiteListingPanel car={car} />
 
         </WorkspaceCard>
 

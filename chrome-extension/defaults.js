@@ -23,4 +23,10 @@ export const DEFAULT_SETTINGS = {
   groupGapMinMinutes: 40,
   groupGapMaxMinutes: 70,
   groupFallbackKeywords: "toyota",
+
+  // 🌐 Web rao vặt (Bonbanh...) — công tắc riêng, không phụ thuộc công tắc Facebook
+  siteEnabled: false,
+  site_bonbanh: true,
+  site_otocomvn: true,
+  site_fb_marketplace: true,
 };
