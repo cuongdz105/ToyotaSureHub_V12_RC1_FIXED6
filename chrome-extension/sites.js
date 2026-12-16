@@ -358,6 +358,7 @@ async function runFbFlow(tabId, job, images) {
     for (let i = 0; i < 80 && tickedNames.length < wanted; i += 1) {
       const g = await runIn(tabId, fbNextGroup, [modelKey, doneNames]);
       if (!g?.found) {
+        if (i === 0) steps.push(`${nowTag()} Trang nhóm: thấy ${g?.total ?? 0} dòng nhóm`);
         if (!g?.scrolled) break;
         await sleep(900);
         continue;
@@ -366,7 +367,10 @@ async function runFbFlow(tabId, job, images) {
       await sleep(250);
       await realClick(tabId, g.x, g.y);
       await sleep(500);
-      if (await runIn(tabId, fbGroupChecked, [g.name])) tickedNames.push(g.name);
+      const state = await runIn(tabId, fbGroupChecked, [g.name]);
+      // null = không đọc được trạng thái → tin là đã tick (đếm vào)
+      if (state !== false) tickedNames.push(g.name);
+      if (i === 0) steps.push(`${nowTag()} Nhóm đầu: "${g.name}" bấm ${g.how} → ${state === null ? "không đọc được trạng thái" : state ? "đã tick" : "CHƯA tick"} (thấy ${g.total} nhóm)`);
     }
   } catch (error) {
     steps.push(`${nowTag()} ⚠️ Không tick được nhóm: ${error.message}`);
