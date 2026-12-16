@@ -47,6 +47,9 @@ export async function fillFbMarketplace(data, images, opts = {}) {
     return r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== "hidden";
   };
 
+  if (document.visibilityState !== "visible" || !document.hasFocus()) {
+    steps.push(`⚠️ Cửa sổ Facebook đang bị che/ẩn (${document.visibilityState}, focus=${document.hasFocus()}) — menu chọn có thể không mở`);
+  }
   if (/login|checkpoint/i.test(location.href) || !document.querySelector('label[role="combobox"], input[type="file"]')) {
     return done(false, "login", "Facebook chưa đăng nhập hoặc không mở được trang đăng xe Marketplace.");
   }

@@ -207,7 +207,11 @@ async function runJob(job) {
     const images = await fetchImages(await imageUrlsOf(job), site.maxImages);
     if (!images.length) throw Object.assign(new Error("Xe chưa có ảnh."), { code: "no_image" });
     // Ông bấm "Lấy tin web ngay" → mở cửa sổ ra trước mặt cho ông xem
-    opened = await openPage(site.url, manualRun);
+    // Facebook chỉ mở menu chọn (Năm, Kiểu thân xe...) khi cửa sổ ĐANG HIỆN trên màn hình
+    // (cửa sổ nằm sau bị Chrome cho "ngủ" → menu không hiện) → luôn mở FB ra trước mặt
+    const needFront = manualRun || job.site === "fb_marketplace";
+    opened = await openPage(site.url, needFront);
+    if (needFront) await chrome.windows.update(opened.windowId, { focused: true, state: "normal" }).catch(() => {});
     await log(`🌐 Đã mở cửa sổ ${site.label}, đang điền…`);
     result = await runIn(opened.tabId, site.fill, [job.payload || {}, images, { mode: job.mode }]);
     if (!result) result = { ok: false, code: "script", reason: "Script không trả kết quả.", steps: [] };
