@@ -140,9 +140,36 @@ export async function fillFbMarketplace(data, images, opts = {}) {
         }
       }
     }
+    // Dự phòng 1: phần tử có aria-label đúng chữ cần chọn
+    if (!hit) {
+      const want = String(wants[0]);
+      hit = [...document.querySelectorAll("[aria-label]")].find((e) => vis(e) && !label.contains(e) && (e.getAttribute("aria-label") || "").trim() === want) || null;
+      if (hit) step(`${labelName}: tìm thấy theo aria-label`);
+    }
+    // Dự phòng 2: gõ phím chữ cần chọn rồi Enter (menu Facebook có tìm theo phím gõ)
+    if (!hit) {
+      const target = document.activeElement || label;
+      for (const ch of String(wants[0])) {
+        for (const type of ["keydown", "keypress", "keyup"]) target.dispatchEvent(new KeyboardEvent(type, { key: ch, code: /\d/.test(ch) ? "Digit" + ch : "Key" + ch.toUpperCase(), bubbles: true }));
+        await sleep(80);
+      }
+      await sleep(400);
+      for (const type of ["keydown", "keyup"]) (document.activeElement || target).dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
+      await sleep(800);
+      if (norm(label.innerText).includes(norm(wants[0]))) {
+        step(`${labelName}: ${wants[0]} (chọn bằng gõ phím)`);
+        await closeMenus();
+        return true;
+      }
+    }
     if (!hit) {
       const sample = fresh().slice(0, 12).map(optText).join(", ");
       step(`⚠️ ${labelName}: không thấy "${wants[0]}" (đang hiện: ${sample || "không có gì mới"})`);
+      // Ghi cấu trúc thật quanh chữ cần chọn để con dò lỗi
+      const leaf = [...document.querySelectorAll("body *")].find((e) => !e.children.length && optText(e) === String(wants[0]));
+      const chain = [];
+      for (let n = leaf, i = 0; n && i < 7; n = n.parentElement, i += 1) chain.push(`${n.tagName.toLowerCase()}[${n.getAttribute("role") || "-"}|vis=${vis(n) ? 1 : 0}|h=${n.clientHeight}/${n.scrollHeight}]`);
+      step(`DÒ: "${wants[0]}" ${leaf ? chain.join(" < ") : "không có trên trang"} · ô sau khi chọn: "${optText(label).slice(0, 40)}"`);
       if (required) missing.push(`${labelName} "${wants[0]}"`);
       await closeMenus();
       return false;
@@ -152,6 +179,14 @@ export async function fillFbMarketplace(data, images, opts = {}) {
     await sleep(200);
     target.click();
     await sleep(800);
+    // Kiểm tra ô đã nhận chưa; chưa thì bấm thẳng vào chữ và các tầng bao ngoài
+    if (!norm(label.innerText).includes(norm(optText(hit)))) {
+      for (let n = hit, i = 0; n && i < 5 && !norm(label.innerText).includes(norm(optText(hit))); n = n.parentElement, i += 1) {
+        for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) n.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+        await sleep(500);
+      }
+    }
+    if (!norm(label.innerText).includes(norm(optText(hit)))) step(`⚠️ ${labelName}: đã bấm "${optText(hit)}" nhưng ô chưa nhận (thẻ ${target.tagName.toLowerCase()}[${target.getAttribute("role") || "-"}])`);
     step(`${labelName}: ${optText(hit)}`);
     await closeMenus();
     return true;
