@@ -50,6 +50,25 @@ export async function fillBonbanh(data, images, opts = {}) {
     return done(false, "no_form", "Không thấy form đăng tin Bonbanh." + pageInfo);
   }
 
+  // Bonbanh nhớ "tin đăng chưa hoàn thiện" (lần điền trước chưa bấm Đăng) và hỏi
+  // "Tiếp tục" / "Tạo tin mới" → luôn chọn "Tạo tin mới" để không lẫn xe cũ
+  const clickNewDraft = async () => {
+    for (let i = 0; i < 6; i += 1) {
+      const btn = [...document.querySelectorAll("button, a, input[type=button], span, div")]
+        .filter((b) => b.offsetParent !== null && !b.children.length)
+        .find((b) => /^tạo tin mới$/i.test((b.innerText || b.value || "").trim()));
+      if (btn) {
+        btn.click();
+        step('Bonbanh hỏi tin chưa hoàn thiện → bấm "Tạo tin mới"');
+        await sleep(2500);
+        return true;
+      }
+      await sleep(500);
+    }
+    return false;
+  };
+  await clickNewDraft();
+
   // Kiểm tra còn tin đăng không (My Bonbanh ghi "Tin xe được cấp còn: 11 tin")
   try {
     const html = await (await fetch("/my-bonbanh", { credentials: "include" })).text();
@@ -185,6 +204,7 @@ export async function fillBonbanh(data, images, opts = {}) {
   if (missing.length) return done(false, "missing", "Thiếu/không khớp ô bắt buộc: " + missing.join(", "));
 
   // ---------- 2. Ảnh ----------
+  if (await clickNewDraft()) return done(false, "draft", 'Bonbanh hiện hộp "Tin chưa hoàn thiện" giữa chừng — đã bấm "Tạo tin mới", ông bấm 🔁 Thử lại.');
   try {
     const inputs = [...document.querySelectorAll('input[type=file][id^="html5_"]')];
     const target = inputs.find((i) => i.parentElement && i.parentElement.offsetParent) || inputs[0];

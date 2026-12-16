@@ -232,7 +232,7 @@ function SiteListingPanel({ car }) {
                   </details>
                 )}
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {["failed", "manual_ready", "cancelled"].includes(listing.status) && (
+                  {["failed", "manual_ready", "cancelled", "review"].includes(listing.status) && (
                     <button type="button" style={btn("#dbeafe", "#1e40af")} onClick={() => handleRetry(listing)}>🔁 Thử lại</button>
                   )}
                   {listing.action !== "mark_sold" && ["pending", "review", "manual_ready"].includes(listing.status) && (
