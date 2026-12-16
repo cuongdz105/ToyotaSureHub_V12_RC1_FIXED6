@@ -336,7 +336,8 @@ export async function fillFbMarketplace(data, images, opts = {}) {
   // Chờ danh sách nhóm hiện ra. Việc tick nhóm do tiện ích bấm chuột thật
   // (fbNextGroup bên dưới) vì Facebook bỏ qua cú bấm giả.
   for (let i = 0; i < 20; i += 1) {
-    if ([...document.querySelectorAll("body *")].some((e) => !e.children.length && vis(e) && /thành viên/i.test(e.textContent))) break;
+    // chữ "51,2K thành viên · Công khai" nằm chung thẻ với biểu tượng → xét chữ riêng của thẻ
+    if ([...document.querySelectorAll("body *")].some((e) => vis(e) && [...e.childNodes].some((n) => n.nodeType === 3 && /thành viên/i.test(n.textContent)))) break;
     await sleep(500);
   }
   if (phase === "finish") return done(true, "groups", "");
@@ -411,25 +412,31 @@ export function fbFindOption(wants, reset) {
 // Tìm nhóm tiếp theo cần tick ở trang "Niêm yết ở những nơi khác" → toạ độ ô tick.
 // Ưu tiên nhóm có tên dòng xe. Không còn nhóm nào trên màn hình thì cuộn danh sách.
 export function fbNextGroup(modelKey, doneNames) {
-  // Mỗi nhóm là 1 dòng có chữ "… thành viên". Không dựa vào ô tick (Facebook vẽ
-  // bằng hình), mà bấm vào mép phải của dòng — chỗ ô vuông nằm.
+  // (chạy bên trong trang nên phải tự chứa, không gọi hàm ngoài)
+  const fbGroupRows = () => {
+    const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1; };
+    const own = (e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" ");
+    const isMember = (e) => /thành viên/i.test(own(e));
+    const memberEls = [...document.querySelectorAll("body *")].filter((e) => vis(e) && isMember(e));
+    const rows = [];
+    for (const el of memberEls) {
+      let row = el;
+      while (row.parentElement && row.parentElement !== document.body) {
+        const p = row.parentElement;
+        if ([...p.querySelectorAll("*")].filter(isMember).length > 1) break;
+        row = p;
+      }
+      const lines = (row.innerText || "").split("\n").map((x) => x.trim()).filter(Boolean);
+      const name = lines.find((l) => !/thành viên/i.test(l)) || lines[0] || "";
+      const box = row.querySelector('[aria-checked], input[type="checkbox"], [role="checkbox"]');
+      const checked = Boolean(box && (box.getAttribute("aria-checked") === "true" || box.checked === true));
+      rows.push({ name, checked, row, box, readable: Boolean(box) });
+    }
+    return rows;
+  };
   const norm = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "d").toLowerCase().replace(/\s+/g, " ").trim();
   const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1; };
-  const memberLeaves = [...document.querySelectorAll("body *")].filter((e) => !e.children.length && vis(e) && /thành viên/i.test(e.textContent));
-  const rows = [];
-  for (const leaf of memberLeaves) {
-    let row = leaf;
-    while (row.parentElement && row.parentElement !== document.body) {
-      const p = row.parentElement;
-      const count = [...p.querySelectorAll("*")].filter((e) => !e.children.length && /thành viên/i.test(e.textContent)).length;
-      if (count > 1) break;
-      row = p;
-    }
-    const lines = (row.innerText || "").split("\n").map((x) => x.trim()).filter(Boolean);
-    const name = lines.find((l) => !/thành viên/i.test(l)) || lines[0] || "";
-    const checked = Boolean(row.querySelector('[aria-checked="true"], input[type="checkbox"]:checked'));
-    rows.push({ name, checked, row });
-  }
+  const rows = fbGroupRows();
   const done = new Set(doneNames || []);
   const ticked = rows.filter((r) => r.checked).map((r) => r.name);
   const todo = rows.filter((r) => !r.checked && r.name && !done.has(r.name));
@@ -437,10 +444,9 @@ export function fbNextGroup(modelKey, doneNames) {
   if (todo.length) {
     const t = todo[0];
     t.row.scrollIntoView({ block: "center" });
-    const box = t.row.querySelector('[role="checkbox"], input[type="checkbox"]');
-    const r = (box && vis(box) ? box : t.row).getBoundingClientRect();
-    const x = box && vis(box) ? Math.round(r.left + r.width / 2) : Math.round(r.right - 22);
-    return { found: true, name: t.name, x, y: Math.round(r.top + r.height / 2), ticked, total: rows.length, how: box && vis(box) ? "ô tick" : "mép phải dòng" };
+    const useBox = t.box && vis(t.box);
+    const r = (useBox ? t.box : t.row).getBoundingClientRect();
+    return { found: true, name: t.name, x: Math.round(useBox ? r.left + r.width / 2 : r.right - 22), y: Math.round(r.top + r.height / 2), ticked, total: rows.length, how: useBox ? "ô tick" : "mép phải dòng" };
   }
   const last = rows[rows.length - 1]?.row;
   let box = last ? last.parentElement : null;
@@ -451,17 +457,30 @@ export function fbNextGroup(modelKey, doneNames) {
   return { found: false, scrolled: box.scrollTop !== top, ticked, total: rows.length };
 }
 
-// Đọc lại 1 nhóm đã tick chưa
 export function fbGroupChecked(name) {
-  const leaves = [...document.querySelectorAll("body *")].filter((e) => !e.children.length && (e.textContent || "").trim() === name);
-  for (const leaf of leaves) {
-    let row = leaf;
-    for (let i = 0; i < 10 && row.parentElement; i += 1) {
-      row = row.parentElement;
-      if (/thành viên/i.test(row.innerText || "")) break;
+  // (chạy bên trong trang nên phải tự chứa, không gọi hàm ngoài)
+  const fbGroupRows = () => {
+    const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1; };
+    const own = (e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" ");
+    const isMember = (e) => /thành viên/i.test(own(e));
+    const memberEls = [...document.querySelectorAll("body *")].filter((e) => vis(e) && isMember(e));
+    const rows = [];
+    for (const el of memberEls) {
+      let row = el;
+      while (row.parentElement && row.parentElement !== document.body) {
+        const p = row.parentElement;
+        if ([...p.querySelectorAll("*")].filter(isMember).length > 1) break;
+        row = p;
+      }
+      const lines = (row.innerText || "").split("\n").map((x) => x.trim()).filter(Boolean);
+      const name = lines.find((l) => !/thành viên/i.test(l)) || lines[0] || "";
+      const box = row.querySelector('[aria-checked], input[type="checkbox"], [role="checkbox"]');
+      const checked = Boolean(box && (box.getAttribute("aria-checked") === "true" || box.checked === true));
+      rows.push({ name, checked, row, box, readable: Boolean(box) });
     }
-    const box = row.querySelector('[aria-checked], input[type="checkbox"]');
-    if (box) return box.getAttribute("aria-checked") === "true" || box.checked === true;
-  }
-  return null;
+    return rows;
+  };
+  const row = fbGroupRows().find((r) => r.name === name);
+  if (!row || !row.readable) return null;
+  return row.checked;
 }
