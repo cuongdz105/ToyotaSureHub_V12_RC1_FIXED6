@@ -138,12 +138,12 @@ export function buildListingDescription(car = {}, specs = {}) {
     "Xe thuộc chương trình Toyota Sure – xe đã qua sử dụng chính hãng Toyota:",
     "- Kiểm định chất lượng 176 hạng mục theo tiêu chuẩn Toyota",
     meta.accidentFree !== false ? "- Cam kết không tai nạn, không ngập nước" : "",
-    meta.engineOriginal !== false ? "- Cam kết động cơ, hộp số nguyên bản, odo chuẩn" : "",
+    meta.engineOriginal !== false ? "- Cam kết động cơ, hộp số nguyên bản" : "",
     car.warranty ? `- Bảo hành: ${car.warranty}` : "- Bảo hành chính hãng Toyota",
     "- Hỗ trợ trả góp ngân hàng, thủ tục nhanh gọn",
     "- Hỗ trợ rút hồ sơ, sang tên đổi chủ",
     "- Có thu cũ đổi mới, định giá xe cũ tận nơi",
-    "Mời quý khách qua showroom Toyota Mỹ Đình xem xe và lái thử.",
+    "Mời quý khách qua showroom Toyota Sure xem xe và lái thử.",
   ];
   return lines.filter((line) => line && line.trim() !== ".").join("\n");
 }
@@ -151,6 +151,11 @@ export function buildListingDescription(car = {}, specs = {}) {
 // Gỡ số điện thoại / giá / link khỏi mô tả (Bonbanh không duyệt tin có các thứ này)
 export function sanitizeListingDescription(text) {
   return String(text || "")
+    // Không ghi tên đại lý cụ thể (Bonbanh không cho) → chỉ để "Toyota Sure"
+    .replace(/toyota\s+(sure\s+)?mỹ\s*đình/gi, "Toyota Sure")
+    .replace(/\s*(tại|ở)?\s*mỹ\s*đình/gi, "")
+    // Không cam kết odo
+    .replace(/,?\s*(cam kết\s*)?odo\s*(chuẩn|zin|nguyên bản)/gi, "")
     .replace(/(\+?84|0)[\s.\-]?\d{2,3}[\s.\-]?\d{3}[\s.\-]?\d{3,4}/g, "")
     .replace(/https?:\/\/\S+/gi, "")
     .replace(/\b\d{2,4}(?:[.,]\d{3})*\s*(?:triệu|tr|tỷ|vnđ|vnd)\b/gi, "")
