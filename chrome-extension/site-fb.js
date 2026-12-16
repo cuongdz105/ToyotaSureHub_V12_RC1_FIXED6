@@ -311,6 +311,7 @@ export async function fillFbMarketplace(data, images, opts = {}) {
     if (phase === "text") return done(true, "text", "", { combos });
   }
 
+  if (phase === "all" || phase === "finish") {
   // ---------- 3. Chờ nút "Tiếp" sáng (ảnh tải xong) ----------
   const findBtn = (re) =>
     [...document.querySelectorAll('[role="button"], button')].filter(vis).find((b) => re.test((b.getAttribute("aria-label") || b.innerText || "").trim()));
@@ -330,49 +331,23 @@ export async function fillFbMarketplace(data, images, opts = {}) {
   step('Bấm "Tiếp"');
   await sleep(4000);
 
-  // ---------- 4. "Niêm yết ở những nơi khác" → tick tối đa 20 nhóm ----------
-  // Ưu tiên nhóm có tên dòng xe (vd "Fortuner"), sau đó các nhóm còn lại.
-  const modelKey = norm(data.model).split(" ").filter((w) => w.length > 2).pop() || "";
-  // Mỗi nhóm là 1 dòng có chữ "thành viên" + ô tick; dòng Marketplace thì không có
-  const groupRows = () =>
-    [...document.querySelectorAll('input[type="checkbox"], [role="checkbox"]')]
-      .filter((c) => vis(c) || vis(c.parentElement))
-      .map((c) => {
-        let row = c;
-        for (let i = 0; i < 7 && row.parentElement && !/thanh vien/.test(norm(row.innerText)); i += 1) row = row.parentElement;
-        const ok = /thanh vien/.test(norm(row.innerText)) && (row.querySelectorAll('input[type="checkbox"], [role="checkbox"]').length === 1);
-        return ok ? { box: c, name: (row.innerText || "").split("\n")[0].trim(), checked: c.checked || c.getAttribute("aria-checked") === "true" } : null;
-      })
-      .filter((g) => g && g.name && !g.box.disabled && g.box.getAttribute("aria-disabled") !== "true");
-  const wanted = Number(data.fbGroupLimit) || 20;
-  const tickedNames = new Set();
-  let scrollBox = null;
-  for (let round = 0; round < 12 && tickedNames.size < wanted; round += 1) {
-    const rows = groupRows();
-    rows.sort((a, b) => Number(norm(b.name).includes(modelKey)) - Number(norm(a.name).includes(modelKey)));
-    for (const g of rows) {
-      if (tickedNames.size >= wanted) break;
-      if (tickedNames.has(g.name)) continue;
-      if (!g.checked) { g.box.click(); await sleep(250); }
-      tickedNames.add(g.name);
-    }
-    // cuộn danh sách nhóm để hiện thêm
-    if (!scrollBox && rows[0]) {
-      scrollBox = rows[0].box.parentElement;
-      while (scrollBox && scrollBox !== document.body && scrollBox.scrollHeight <= scrollBox.clientHeight + 2) scrollBox = scrollBox.parentElement;
-    }
-    if (!scrollBox || scrollBox === document.body) break;
-    const top = scrollBox.scrollTop;
-    scrollBox.scrollTop += scrollBox.clientHeight;
-    await sleep(800);
-    if (scrollBox.scrollTop === top) break;
+  // ---------- 4. "Niêm yết ở những nơi khác" ----------
+  // Chờ danh sách nhóm hiện ra. Việc tick nhóm do tiện ích bấm chuột thật
+  // (fbNextGroup bên dưới) vì Facebook bỏ qua cú bấm giả.
+  for (let i = 0; i < 20; i += 1) {
+    if ([...document.querySelectorAll("body *")].some((e) => !e.children.length && vis(e) && /thành viên/i.test(e.textContent))) break;
+    await sleep(500);
   }
-  step(`Tick ${tickedNames.size} nhóm: ${[...tickedNames].slice(0, 20).join(" · ")}`);
+  if (phase === "finish") return done(true, "groups", "");
+  }
 
+  if (phase === "all" || phase === "post") {
+  const findBtn = (re) =>
+    [...document.querySelectorAll('[role="button"], button')].filter(vis).find((b) => re.test((b.getAttribute("aria-label") || b.innerText || "").trim()));
   if (opts.mode !== "auto") {
     const postBtn = findBtn(LABELS.post);
     postBtn?.scrollIntoView({ block: "center" });
-    return done(true, "review", "", { submitted: false, note: `đã tick ${tickedNames.size} nhóm` });
+    return done(true, "review", "", { submitted: false });
   }
   let post = null;
   for (let i = 0; i < 20; i += 1) {
@@ -384,6 +359,8 @@ export async function fillFbMarketplace(data, images, opts = {}) {
   post.click();
   step('Bấm "Đăng"');
   return done(true, "submitted", "", { submitted: true });
+  }
+  return done(false, "phase", "Bước không hợp lệ: " + phase);
 }
 
 export function readFbMarketResult() {
@@ -427,4 +404,53 @@ export function fbFindOption(wants, reset) {
   const top = box.scrollTop;
   box.scrollTop = top + Math.max(80, Math.floor(box.clientHeight * 0.6));
   return { found: false, open: true, canScroll: box.scrollTop !== top, count: opts.length, sample: opts.slice(0, 8).map(textOf).join(", ") };
+}
+
+
+// Tìm nhóm tiếp theo cần tick ở trang "Niêm yết ở những nơi khác" → toạ độ ô tick.
+// Ưu tiên nhóm có tên dòng xe. Không còn nhóm nào trên màn hình thì cuộn danh sách.
+export function fbNextGroup(modelKey, doneNames) {
+  const norm = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "d").toLowerCase().replace(/\s+/g, " ").trim();
+  const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1; };
+  const boxes = [...document.querySelectorAll('input[type="checkbox"], [role="checkbox"]')];
+  const rows = [];
+  for (const c of boxes) {
+    let row = c;
+    for (let i = 0; i < 8 && row.parentElement && !/thanh vien/.test(norm(row.innerText)); i += 1) row = row.parentElement;
+    if (!/thanh vien/.test(norm(row.innerText))) continue;
+    if (row.querySelectorAll('input[type="checkbox"], [role="checkbox"]').length !== 1) continue;
+    const name = (row.innerText || "").split("\n").map((x) => x.trim()).filter(Boolean)[0] || "";
+    const checked = c.checked || c.getAttribute("aria-checked") === "true";
+    const clickEl = vis(c) ? c : (c.parentElement && vis(c.parentElement) ? c.parentElement : row);
+    rows.push({ name, checked, clickEl, row });
+  }
+  const done = new Set(doneNames || []);
+  const ticked = rows.filter((r) => r.checked).map((r) => r.name);
+  const todo = rows.filter((r) => !r.checked && r.name && !done.has(r.name));
+  todo.sort((a, b) => Number(norm(b.name).includes(modelKey)) - Number(norm(a.name).includes(modelKey)));
+  if (todo.length) {
+    const t = todo[0];
+    t.clickEl.scrollIntoView({ block: "center" });
+    const r = t.clickEl.getBoundingClientRect();
+    return { found: true, name: t.name, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), ticked, total: rows.length };
+  }
+  // cuộn danh sách để hiện thêm nhóm
+  const anyRow = rows[rows.length - 1]?.row;
+  let box = anyRow ? anyRow.parentElement : null;
+  while (box && box !== document.body && box.scrollHeight <= box.clientHeight + 2) box = box.parentElement;
+  if (!box || box === document.body) return { found: false, scrolled: false, ticked, total: rows.length };
+  const top = box.scrollTop;
+  box.scrollTop = top + box.clientHeight;
+  return { found: false, scrolled: box.scrollTop !== top, ticked, total: rows.length };
+}
+
+// Đọc lại 1 nhóm đã tick chưa
+export function fbGroupChecked(name) {
+  const boxes = [...document.querySelectorAll('input[type="checkbox"], [role="checkbox"]')];
+  for (const c of boxes) {
+    let row = c;
+    for (let i = 0; i < 8 && row.parentElement && !(row.innerText || "").includes(name); i += 1) row = row.parentElement;
+    if ((row.innerText || "").split("\n")[0].trim() === name) return c.checked || c.getAttribute("aria-checked") === "true";
+  }
+  return null;
 }
