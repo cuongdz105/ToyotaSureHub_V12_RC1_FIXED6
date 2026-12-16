@@ -98,52 +98,62 @@ export async function fillFbMarketplace(data, images, opts = {}) {
   };
 
   const missing = [];
+  // Chọn theo CHỮ hiện trên màn hình: bấm ô → tìm phần tử MỚI hiện ra có đúng chữ
+  // cần chọn (vd "2019") → bấm vào nó. Không phụ thuộc Facebook đặt role gì.
+  const leaves = () => [...document.querySelectorAll("body *")].filter((e) => !e.children.length && vis(e) && optText(e));
   const choose = async (labelName, wants, { required = true } = {}) => {
     await closeMenus();
     const label = labelFor(labelName);
     if (!label) { if (required) missing.push(labelName); return false; }
-    const before = new Set(listboxes());
+    const before = new Set(leaves());
     label.click();
-    currentMenu = null;
-    let items = [];
-    for (let i = 0; i < 20 && !items.length; i += 1) {
-      await sleep(250);
-      const fresh = listboxes().filter((l) => !before.has(l));
-      currentMenu = fresh[fresh.length - 1] || listboxes().pop() || null;
-      items = options();
-    }
-    let hit = bestOption(items, wants);
-    // Danh sách dài (Năm) chỉ hiện 1 phần → về đầu danh sách rồi cuộn dần xuống
-    let box = items.length ? items[0].parentElement : null;
-    while (box && box !== document.body && box.scrollHeight <= box.clientHeight + 2) box = box.parentElement;
-    if (!hit && box && box !== document.body) { box.scrollTop = 0; await sleep(300); items = options(); hit = bestOption(items, wants); }
-    for (let i = 0; i < 40 && !hit && box && box !== document.body; i += 1) {
-      const beforeTop = box.scrollTop;
-      box.scrollTop += Math.max(120, Math.floor(box.clientHeight * 0.6));
-      await sleep(300);
-      items = options();
-      hit = bestOption(items, wants);
-      if (box.scrollTop === beforeTop) break;
+    await sleep(900);
+    const fresh = () => leaves().filter((e) => !before.has(e) && !label.contains(e));
+    const findHit = () => {
+      const items = fresh();
+      for (const want of wants.map(norm).filter(Boolean)) {
+        const exact = items.find((e) => norm(optText(e)) === want);
+        if (exact) return exact;
+      }
+      for (const want of wants.map(norm).filter(Boolean)) {
+        const part = items.find((e) => { const t = norm(optText(e)); return t.length > 1 && (t.includes(want) || (want.length > 3 && want.includes(t))); });
+        if (part) return part;
+      }
+      return null;
+    };
+    let hit = findHit();
+    // Danh sách dài (Năm): cuộn khung chứa danh sách mới hiện từ trên xuống, 1 lượt
+    if (!hit) {
+      const first = fresh()[0];
+      let box = first ? first.parentElement : null;
+      while (box && box !== document.body && box.scrollHeight <= box.clientHeight + 2) box = box.parentElement;
+      if (box && box !== document.body) {
+        box.scrollTop = 0;
+        await sleep(300);
+        hit = findHit();
+        for (let i = 0; i < 60 && !hit; i += 1) {
+          const top = box.scrollTop;
+          box.scrollTop = top + Math.max(80, Math.floor(box.clientHeight * 0.5));
+          await sleep(250);
+          hit = findHit();
+          if (box.scrollTop === top) break;
+        }
+      }
     }
     if (!hit) {
-      step(`⚠️ ${labelName}: không thấy "${wants[0]}" (có: ${items.slice(0, 12).map(optText).join(", ")})`);
-      // Ghi cấu trúc thật của menu để dò lỗi (Facebook đổi giao diện liên tục)
-      const leaf = [...document.querySelectorAll("body *")].find((e) => !e.children.length && optText(e) === String(wants[0]));
-      const chain = [];
-      for (let n = leaf, i = 0; n && i < 8; n = n.parentElement, i += 1) {
-        chain.push(`${n.tagName.toLowerCase()}[role=${n.getAttribute("role") || "-"},sel=${n.getAttribute("aria-selected") || "-"},h=${n.clientHeight}/${n.scrollHeight}]`);
-      }
-      step(`DÒ: "${wants[0]}" ${leaf ? chain.join(" < ") : "không có trên trang"} · menu: ${currentMenu ? currentMenu.getAttribute("role") + "/" + optText(currentMenu).slice(0, 40) : "-"} · số menu mở: ${listboxes().length}`);
+      const sample = fresh().slice(0, 12).map(optText).join(", ");
+      step(`⚠️ ${labelName}: không thấy "${wants[0]}" (đang hiện: ${sample || "không có gì mới"})`);
       if (required) missing.push(`${labelName} "${wants[0]}"`);
       await closeMenus();
       return false;
     }
-    hit.scrollIntoView({ block: "nearest" });
-    hit.click();
-    await sleep(700);
+    const target = hit.closest('[role="option"], [role="menuitemradio"], [role="menuitem"], [role="radio"], [tabindex]') || hit;
+    target.scrollIntoView({ block: "center" });
+    await sleep(200);
+    target.click();
+    await sleep(800);
     step(`${labelName}: ${optText(hit)}`);
     await closeMenus();
-    currentMenu = null;
     return true;
   };
 

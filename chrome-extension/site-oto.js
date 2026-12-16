@@ -286,11 +286,11 @@ export async function fillOto(data, images, opts = {}) {
     files.forEach((f) => dt.items.add(f));
     input.files = dt.files;
     input.dispatchEvent(new Event("change", { bubbles: true }));
-    if (window.jQuery) window.jQuery(input).trigger("change");
     step(`Đưa ${files.length} ảnh vào ô ảnh`);
 
-    // Sau 12 giây chưa thấy ảnh nào → thử kéo-thả ảnh vào khung "Thêm ảnh"
-    await sleep(12000);
+    // Sau 30 giây chưa thấy ảnh nào → thử kéo-thả ảnh vào khung "Thêm ảnh"
+    // (trước đây bắn sự kiện 2 lần nên ảnh bị tải lên gấp đôi)
+    await sleep(30000);
     if (document.querySelectorAll("#uploadimage li.upload-item").length <= before) {
       const zone =
         [...document.querySelectorAll("*")].find((el) => el.offsetParent !== null && /^\+?\s*thêm ảnh$/i.test((el.innerText || "").trim())) ||
@@ -326,8 +326,19 @@ export async function fillOto(data, images, opts = {}) {
   // Ông dặn: mặc định TIN VIP, hết VIP thì TIN THƯỜNG, hết cả 2 thì báo hết tin.
   const nextBtn = document.getElementById("btnNext");
   if (!nextBtn) return done(false, "no_submit", 'Không thấy nút "Tiếp tục".');
+  const summary = ["txtMake", "txtModel", "txtYear", "txtModelDetail", "txtNumOfKm", "txtExteriorColor", "txtTransmission", "txtBodyType", "txtSeat", "txtPrice"]
+    .map((id) => `${id.replace("txt", "")}=${(document.getElementById(id)?.value || "").trim() || "TRỐNG"}`).join(", ");
+  step(`Trước khi bấm Tiếp tục: ${summary} · ảnh=${document.querySelectorAll("#uploadimage li.upload-item").length}`);
   nextBtn.click();
   step('Bấm "Tiếp tục"');
+  await sleep(2500);
+  // Nếu oto.com.vn bật khung từng bước (x/11) thay vì khung "Chọn loại tin" → còn ô thiếu
+  const wizard = [...document.querySelectorAll(".popup-form, .modal")].find((p) => vis(p) && /\d+\/1\d/.test(p.querySelector(".step")?.textContent || p.innerText.slice(0, 20)));
+  if (wizard && !/chọn loại tin/i.test(wizard.innerText)) {
+    const title = (wizard.querySelector(".title")?.textContent || wizard.innerText.split("\n").slice(0, 2).join(" ")).trim();
+    await closePopups();
+    return done(false, "missing", `oto.com.vn báo còn thiếu ở bước "${title}" — ông xem Chi tiết các bước.`);
+  }
 
   const TITLES = ["tin thuong", "tin vip", "tin vip dac biet", "tin uu tien"];
   const titleLeaves = () =>
