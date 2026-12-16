@@ -166,7 +166,7 @@ export async function fillFbMarketplace(data, images, opts = {}) {
     bodyN.includes("hatch") ? ["Hatchback", "Xe hatchback"] :
     bodyN.includes("truck") || bodyN.includes("pickup") ? ["Xe bán tải", "Xe tải", "Truck"] :
     bodyN.includes("van") ? ["Minivan", "Xe tải nhỏ", "Van"] :
-    bodyN.includes("coupe") ? ["Coupe", "Xe coupe"] :
+    bodyN.includes("coupe") ? ["Ô tô 2 cửa", "Coupe"] :
     bodyN.includes("wagon") ? ["Wagon", "Xe wagon"] : ["Khác", "Other"];
   const fuelN = norm(data.fuel);
   const fuelWants =
