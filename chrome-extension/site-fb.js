@@ -10,7 +10,7 @@
 //   - Ô chữ nằm trong <label>: "Vị trí", "Hãng", "Mẫu xe", "Số dặm đã đi",
 //     "Giá", "Mô tả" (textarea) → React: phải đặt value bằng setter gốc
 //   - Ảnh: input[type=file][accept^=image]
-//   - Nút "Tiếp" → trang chọn nơi niêm yết → "Đăng"
+//   - Nút "Tiếp" → trang "Niêm yết ở những nơi khác" (tick tối đa 20 nhóm) → "Đăng"
 // Facebook đổi giao diện thường xuyên: sửa chữ trong LABELS là chính.
 // ==========================================================
 
@@ -62,47 +62,81 @@ export async function fillFbMarketplace(data, images, opts = {}) {
     el.dispatchEvent(new Event("change", { bubbles: true }));
   };
 
-  const options = () => [...document.querySelectorAll('[role="option"]')].filter(vis);
+  const optText = (o) => (o.textContent || "").replace(/\s+/g, " ").trim();
+  const listboxes = () => [...document.querySelectorAll('[role="listbox"], [role="menu"]')].filter(vis);
+  // Chỉ lấy lựa chọn của menu vừa mở (Facebook hay để menu cũ chồng lên nhau)
+  let currentMenu = null;
+  const options = () => {
+    const scope = currentMenu && currentMenu.isConnected && vis(currentMenu) ? currentMenu : document;
+    return [...scope.querySelectorAll('[role="option"], [role="menuitemradio"], [role="menuitem"]')].filter((o) => vis(o) && optText(o));
+  };
 
   const bestOption = (items, wants) => {
     for (const want of wants.map(norm).filter(Boolean)) {
-      const exact = items.find((o) => norm(o.innerText) === want);
+      const exact = items.find((o) => norm(optText(o)) === want);
       if (exact) return exact;
-      const part = items.find((o) => norm(o.innerText).includes(want) || want.includes(norm(o.innerText)));
+      const part = items.find((o) => {
+        const t = norm(optText(o));
+        return t && (t.includes(want) || (want.length > 3 && want.includes(t)));
+      });
       if (part) return part;
     }
     return null;
   };
 
+  const closeMenus = async () => {
+    for (let i = 0; i < 3 && listboxes().length; i += 1) {
+      const target = document.activeElement || document.body;
+      for (const type of ["keydown", "keyup"]) target.dispatchEvent(new KeyboardEvent(type, { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
+      await sleep(250);
+      if (listboxes().length) {
+        const header = [...document.querySelectorAll("span, h1, h2")].find((el) => vis(el) && /^(xe cần bán|vehicle for sale)$/i.test(optText(el)));
+        (header || document.body).click();
+        await sleep(250);
+      }
+    }
+  };
+
   const missing = [];
   const choose = async (labelName, wants, { required = true } = {}) => {
+    await closeMenus();
     const label = labelFor(labelName);
     if (!label) { if (required) missing.push(labelName); return false; }
+    const before = new Set(listboxes());
     label.click();
+    currentMenu = null;
     let items = [];
-    for (let i = 0; i < 20 && !items.length; i += 1) { await sleep(250); items = options(); }
+    for (let i = 0; i < 20 && !items.length; i += 1) {
+      await sleep(250);
+      const fresh = listboxes().filter((l) => !before.has(l));
+      currentMenu = fresh[fresh.length - 1] || listboxes().pop() || null;
+      items = options();
+    }
     let hit = bestOption(items, wants);
-    // Danh sách dài (Năm) chỉ hiện 1 phần → cuộn dần xuống để tìm
-    for (let i = 0; i < 25 && !hit && items.length; i += 1) {
-      const last = items[items.length - 1];
-      let box = last.parentElement;
-      while (box && box !== document.body && box.scrollHeight <= box.clientHeight + 2) box = box.parentElement;
-      if (box && box !== document.body) box.scrollTop += Math.max(200, box.clientHeight - 40);
-      else last.scrollIntoView({ block: "start" });
-      await sleep(350);
+    // Danh sách dài (Năm) chỉ hiện 1 phần → về đầu danh sách rồi cuộn dần xuống
+    let box = items.length ? items[0].parentElement : null;
+    while (box && box !== document.body && box.scrollHeight <= box.clientHeight + 2) box = box.parentElement;
+    if (!hit && box && box !== document.body) { box.scrollTop = 0; await sleep(300); items = options(); hit = bestOption(items, wants); }
+    for (let i = 0; i < 40 && !hit && box && box !== document.body; i += 1) {
+      const beforeTop = box.scrollTop;
+      box.scrollTop += Math.max(120, Math.floor(box.clientHeight * 0.6));
+      await sleep(300);
       items = options();
       hit = bestOption(items, wants);
+      if (box.scrollTop === beforeTop) break;
     }
     if (!hit) {
-      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      step(`⚠️ ${labelName}: không thấy "${wants[0]}" (có: ${items.slice(0, 8).map((o) => o.innerText.trim()).join(", ")})`);
+      step(`⚠️ ${labelName}: không thấy "${wants[0]}" (có: ${items.slice(0, 12).map(optText).join(", ")})`);
       if (required) missing.push(`${labelName} "${wants[0]}"`);
-      await sleep(400);
+      await closeMenus();
       return false;
     }
+    hit.scrollIntoView({ block: "nearest" });
     hit.click();
     await sleep(700);
-    step(`${labelName}: ${hit.innerText.trim()}`);
+    step(`${labelName}: ${optText(hit)}`);
+    await closeMenus();
+    currentMenu = null;
     return true;
   };
 
@@ -114,8 +148,11 @@ export async function fillFbMarketplace(data, images, opts = {}) {
     await sleep(600);
     if (pickOption) {
       await sleep(900);
+      currentMenu = listboxes().pop() || null;
       const hit = bestOption(options(), [String(value)]);
       if (hit) { hit.click(); await sleep(600); }
+      await closeMenus();
+      currentMenu = null;
     }
     step(`${labelName}: ${value}`);
     return true;
@@ -133,9 +170,9 @@ export async function fillFbMarketplace(data, images, opts = {}) {
     bodyN.includes("wagon") ? ["Wagon", "Xe wagon"] : ["Khác", "Other"];
   const fuelN = norm(data.fuel);
   const fuelWants =
-    fuelN.includes("dau") || fuelN.includes("diesel") ? ["Dầu diesel", "Diesel"] :
-    fuelN.includes("hybrid") ? ["Hybrid", "Xăng lai điện"] :
-    fuelN.includes("dien") ? ["Điện", "Electric"] : ["Xăng", "Gasoline"];
+    fuelN.includes("dau") || fuelN.includes("diesel") ? ["Diesel", "Dầu diesel"] :
+    fuelN.includes("hybrid") ? ["Lai", "Hybrid"] :
+    fuelN.includes("dien") ? ["Chạy thuần động cơ điện", "Điện"] : ["Xăng", "Gasoline"];
   const gearWants = norm(data.gearbox).includes("tay") ? ["Hộp số sàn", "Số sàn", "Manual"] : ["Hộp số tự động", "Tự động", "Automatic"];
 
   // ---------- 1. Ảnh trước (Facebook cần thời gian tải) ----------
@@ -203,13 +240,54 @@ export async function fillFbMarketplace(data, images, opts = {}) {
   }
   step('Form đủ, nút "Tiếp" đã sáng');
 
-  if (opts.mode !== "auto") {
-    next.scrollIntoView({ block: "center" });
-    return done(true, "review", "", { submitted: false });
-  }
   next.click();
   step('Bấm "Tiếp"');
   await sleep(4000);
+
+  // ---------- 4. "Niêm yết ở những nơi khác" → tick tối đa 20 nhóm ----------
+  // Ưu tiên nhóm có tên dòng xe (vd "Fortuner"), sau đó các nhóm còn lại.
+  const modelKey = norm(data.model).split(" ").filter((w) => w.length > 2).pop() || "";
+  // Mỗi nhóm là 1 dòng có chữ "thành viên" + ô tick; dòng Marketplace thì không có
+  const groupRows = () =>
+    [...document.querySelectorAll('input[type="checkbox"], [role="checkbox"]')]
+      .filter((c) => vis(c) || vis(c.parentElement))
+      .map((c) => {
+        let row = c;
+        for (let i = 0; i < 7 && row.parentElement && !/thanh vien/.test(norm(row.innerText)); i += 1) row = row.parentElement;
+        const ok = /thanh vien/.test(norm(row.innerText)) && (row.querySelectorAll('input[type="checkbox"], [role="checkbox"]').length === 1);
+        return ok ? { box: c, name: (row.innerText || "").split("\n")[0].trim(), checked: c.checked || c.getAttribute("aria-checked") === "true" } : null;
+      })
+      .filter((g) => g && g.name && !g.box.disabled && g.box.getAttribute("aria-disabled") !== "true");
+  const wanted = Number(data.fbGroupLimit) || 20;
+  const tickedNames = new Set();
+  let scrollBox = null;
+  for (let round = 0; round < 12 && tickedNames.size < wanted; round += 1) {
+    const rows = groupRows();
+    rows.sort((a, b) => Number(norm(b.name).includes(modelKey)) - Number(norm(a.name).includes(modelKey)));
+    for (const g of rows) {
+      if (tickedNames.size >= wanted) break;
+      if (tickedNames.has(g.name)) continue;
+      if (!g.checked) { g.box.click(); await sleep(250); }
+      tickedNames.add(g.name);
+    }
+    // cuộn danh sách nhóm để hiện thêm
+    if (!scrollBox && rows[0]) {
+      scrollBox = rows[0].box.parentElement;
+      while (scrollBox && scrollBox !== document.body && scrollBox.scrollHeight <= scrollBox.clientHeight + 2) scrollBox = scrollBox.parentElement;
+    }
+    if (!scrollBox || scrollBox === document.body) break;
+    const top = scrollBox.scrollTop;
+    scrollBox.scrollTop += scrollBox.clientHeight;
+    await sleep(800);
+    if (scrollBox.scrollTop === top) break;
+  }
+  step(`Tick ${tickedNames.size} nhóm: ${[...tickedNames].slice(0, 20).join(" · ")}`);
+
+  if (opts.mode !== "auto") {
+    const postBtn = findBtn(LABELS.post);
+    postBtn?.scrollIntoView({ block: "center" });
+    return done(true, "review", "", { submitted: false, note: `đã tick ${tickedNames.size} nhóm` });
+  }
   let post = null;
   for (let i = 0; i < 20; i += 1) {
     post = findBtn(LABELS.post);
