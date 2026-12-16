@@ -389,6 +389,7 @@ export function readOtoResult() {
 // Dò ngày 15/12/2026: mỗi tin là div.item-news-<mã tin>; ô chọn .box-check có
 // title="Toyota Innova 2.0V 2018" price="480 triệu"; menu "…" có
 // onclick="TurnOnSaled(<mã tin>)". Link tin có dạng ...-aidxc23449855.
+// opts.action = "price" → đổi giá (data.oldPrice → data.newPrice) thay vì chuyển đã bán
 export async function markSoldOto(data, opts = {}) {
   const steps = [];
   const step = (m) => steps.push(`${new Date().toLocaleTimeString("vi-VN")} ${m}`);
@@ -417,9 +418,11 @@ export async function markSoldOto(data, opts = {}) {
     }).filter((x) => x.id);
 
   const all = readListings(document);
-  const want = { model: norm(data.model), year: String(data.year || ""), price: Number(data.price) || 0 };
+  const isPrice = opts.action === "price";
+  const newPrice = Number(data.newPrice) || 0;
+  const want = { model: norm(data.model), year: String(data.year || ""), price: Number(isPrice ? data.oldPrice : data.price) || 0 };
   const found = all.filter((x) =>
-    knownId ? x.id === knownId : norm(x.title).includes(want.model) && new RegExp(`\\b${want.year}\\s*$`).test(x.title) && (!want.price || x.price === want.price)
+    knownId ? x.id === knownId : norm(x.title).includes(want.model) && new RegExp(`\\b${want.year}\\s*$`).test(x.title) && (!want.price || x.price === want.price || (isPrice && x.price === newPrice))
   );
   step(`Trang có ${all.length} tin đang bán`);
 
@@ -427,11 +430,54 @@ export async function markSoldOto(data, opts = {}) {
     return done(false, knownId ? `Không thấy tin mã ${knownId} trong mục Đang bán (có thể đã chuyển rồi).` : `Không thấy tin ${data.model} ${data.year} giá ${data.price} triệu trong mục Đang bán.`);
   }
   if (found.length > 1) {
-    return done(false, `Có ${found.length} tin giống nhau (${found.map((x) => `mã ${x.id}`).join(", ")}) — ông tự chọn tin để chuyển cho chắc.`);
+    return done(false, `Có ${found.length} tin giống nhau (${found.map((x) => `mã ${x.id}`).join(", ")}) — ông tự chọn tin cho chắc.`);
   }
 
   const target = found[0];
   step(`Tìm thấy: ${target.title} · ${target.price} triệu · mã ${target.id}`);
+
+  // ----- ĐỔI GIÁ -----
+  // Dò ngày 16/12/2026: nút a.btnEditPrice[data-autoid=<mã>] → khung "Sửa giá":
+  // "Giá hiện tại" (VNĐ), ô "Giá mới" (VNĐ), nút "Hủy" / "Sửa"
+  if (isPrice) {
+    if (!newPrice) return done(false, "Thiếu giá mới.");
+    if (target.price === newPrice) return done(true, "", { listingId: target.id, note: "Giá trên oto.com.vn đã đúng sẵn" });
+    const btn = document.querySelector(`.btnEditPrice[data-autoid="${target.id}"]`);
+    if (!btn) return done(false, "Không thấy nút Sửa giá của tin này.");
+    btn.click();
+    let box = null;
+    for (let i = 0; i < 20 && !box; i += 1) {
+      await sleep(300);
+      box = [...document.querySelectorAll("div")]
+        .filter((d) => d.offsetParent !== null && /giá mới/i.test(d.textContent) && /giá hiện tại/i.test(d.textContent) && d.querySelectorAll("input").length >= 1)
+        .sort((a, b) => a.textContent.length - b.textContent.length)[0] || null;
+    }
+    if (!box) return done(false, 'Bấm Sửa giá nhưng không hiện khung "Sửa giá".');
+    const inputs = [...box.querySelectorAll("input")].filter((i) => i.offsetParent !== null && !i.readOnly && !i.disabled);
+    const input = inputs.find((i) => !i.value) || inputs[inputs.length - 1];
+    if (!input) return done(false, 'Không thấy ô "Giá mới".');
+    const vnd = String(newPrice * 1000000);
+    input.focus();
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    setter.call(input, vnd);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+    const okBtn = [...box.querySelectorAll("button, a, input[type=button], input[type=submit]")].find((b) => b.offsetParent !== null && /^sửa$/i.test((b.innerText || b.value || "").trim()));
+    if (!okBtn) return done(false, 'Không thấy nút "Sửa".');
+    const oldAlert = window.alert;
+    window.alert = (m) => step(`oto.com.vn báo: ${m}`);
+    okBtn.click();
+    step(`Nhập ${Number(vnd).toLocaleString("vi-VN")} đ → bấm "Sửa"`);
+    await sleep(3000);
+    window.alert = oldAlert;
+    try {
+      const html = await (await fetch(location.href, { credentials: "include" })).text();
+      const again = readListings(new DOMParser().parseFromString(html, "text/html")).find((x) => x.id === target.id);
+      if (again && again.price !== newPrice) return done(false, `Đã bấm "Sửa" nhưng oto.com.vn vẫn hiện ${again.price} triệu.`);
+    } catch { /* không kiểm lại được thì coi như xong */ }
+    return done(true, "", { listingId: target.id });
+  }
 
   const oldConfirm = window.confirm;
   const oldAlert = window.alert;

@@ -307,6 +307,7 @@ export function readBonbanhResult() {
 // Danh sách chia trang: /my-bonbanh/page,2 ...
 // Tìm theo mã tin (nếu biết), không thì theo dòng xe + năm + giá; trùng
 // nhiều tin thì KHÔNG bấm (tránh ẩn nhầm xe khác) mà báo ông.
+// opts.action = "price" → đổi giá (data.oldPrice → data.newPrice) thay vì ẩn tin
 export async function markSoldBonbanh(data, opts = {}) {
   const steps = [];
   const step = (m) => steps.push(`${new Date().toLocaleTimeString("vi-VN")} ${m}`);
@@ -337,9 +338,12 @@ export async function markSoldBonbanh(data, opts = {}) {
 
   const pages = [document];
   const all = [...readListings(document)];
-  const want = { model: norm(data.model), year: String(data.year || ""), price: Number(data.price) || 0 };
+  const isPrice = opts.action === "price";
+  const newPrice = Number(data.newPrice) || 0;
+  const want = { model: norm(data.model), year: String(data.year || ""), price: Number(isPrice ? data.oldPrice : data.price) || 0 };
+  const priceOk = (x) => !want.price || x.price === want.price || (isPrice && x.price === newPrice);
   const matches = () =>
-    all.filter((x) => (knownId ? x.id === knownId : norm(x.title).includes(want.model) && new RegExp(`- ${want.year}$`).test(x.title.trim()) && (!want.price || x.price === want.price)));
+    all.filter((x) => (knownId ? x.id === knownId : norm(x.title).includes(want.model) && new RegExp(`- ${want.year}$`).test(x.title.trim()) && priceOk(x)));
 
   for (let page = 2; page <= 10 && !matches().length; page += 1) {
     try {
@@ -361,11 +365,59 @@ export async function markSoldBonbanh(data, opts = {}) {
     return done(false, knownId ? `Không thấy tin mã ${knownId} trong 10 trang đầu (có thể đã ẩn rồi).` : `Không thấy tin ${data.model} ${data.year} giá ${data.price} triệu trong 10 trang đầu.`);
   }
   if (found.length > 1) {
-    return done(false, `Có ${found.length} tin giống nhau (${found.map((x) => `mã ${x.id}`).join(", ")}) — ông tự chọn tin để ẩn cho chắc.`);
+    return done(false, `Có ${found.length} tin giống nhau (${found.map((x) => `mã ${x.id}`).join(", ")}) — ông tự chọn tin cho chắc.`);
   }
 
   const target = found[0];
   step(`Tìm thấy: ${target.title} · ${target.price} triệu · mã ${target.id}`);
+
+  // ----- ĐỔI GIÁ -----
+  // Dò ngày 16/12/2026: [Sửa giá] = change_price(mã, giá cũ, 1, this) → khung
+  // "Điều chỉnh giá bán": ô "Giá mới" (triệu), dòng "Phải điều chỉnh giá nằm
+  // trong khoảng X đến Y Triệu VND", nút "Thay đổi giá" / "Dừng"
+  if (isPrice) {
+    if (!newPrice) return done(false, "Thiếu giá mới.");
+    if (target.price === newPrice) return done(true, "", { listingId: target.id, note: "Giá trên Bonbanh đã đúng sẵn" });
+    if (typeof window.change_price !== "function") return done(false, "Không thấy chức năng Sửa giá của Bonbanh.");
+    const link = document.querySelector(`a[href*="change_price(${target.id},"]`) || document.createElement("a");
+    window.change_price(Number(target.id), target.price, 1, link);
+    let box = null;
+    for (let i = 0; i < 20 && !box; i += 1) {
+      await sleep(300);
+      box = [...document.querySelectorAll("div")].filter((d) => d.offsetParent !== null && /điều chỉnh giá bán/i.test(d.textContent) && d.querySelector("input[type=text], input:not([type])"))
+        .sort((a, b) => a.textContent.length - b.textContent.length)[0] || null;
+    }
+    if (!box) return done(false, 'Bấm Sửa giá nhưng không hiện khung "Điều chỉnh giá bán".');
+    const range = box.textContent.replace(/\./g, "").match(/khoảng\s*(\d+)\s*đến\s*(\d+)/i);
+    const stopBtn = [...box.querySelectorAll("button, a, input[type=button], span")].find((b) => /^dừng$/i.test((b.innerText || b.value || "").trim()));
+    if (range && (newPrice < Number(range[1]) || newPrice > Number(range[2]))) {
+      stopBtn?.click();
+      return done(false, `Bonbanh chỉ cho đổi giá trong khoảng ${range[1]}–${range[2]} triệu (giá mới ${newPrice} triệu). Ông đổi tay hoặc đăng lại tin.`);
+    }
+    const input = box.querySelector("input[type=text], input:not([type])");
+    input.focus();
+    input.value = String(newPrice);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+    const okBtn = [...box.querySelectorAll("button, a, input[type=button], input[type=submit], span")].find((b) => /^thay đổi giá$/i.test((b.innerText || b.value || "").trim()));
+    if (!okBtn) return done(false, 'Không thấy nút "Thay đổi giá".');
+    const oldAlert = window.alert;
+    window.alert = (m) => step(`Bonbanh báo: ${m}`);
+    okBtn.click();
+    step(`Nhập ${newPrice} triệu → bấm "Thay đổi giá"`);
+    await sleep(3000);
+    window.alert = oldAlert;
+    // Kiểm tra lại giá trên trang
+    try {
+      const pageIndex = pages.findIndex((doc) => readListings(doc).some((x) => x.id === target.id));
+      const url = pageIndex <= 0 ? "/my-bonbanh" : `/my-bonbanh/page,${pageIndex + 1}`;
+      const doc = new DOMParser().parseFromString(await (await fetch(url, { credentials: "include" })).text(), "text/html");
+      const again = readListings(doc).find((x) => x.id === target.id);
+      if (again && again.price !== newPrice) return done(false, `Đã bấm "Thay đổi giá" nhưng Bonbanh vẫn hiện ${again.price} triệu.`);
+    } catch { /* không kiểm lại được thì coi như xong */ }
+    return done(true, "", { listingId: target.id });
+  }
 
   // Hộp xác nhận của trình duyệt → tự trả lời "OK"
   const oldConfirm = window.confirm;

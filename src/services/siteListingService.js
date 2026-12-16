@@ -209,3 +209,57 @@ export async function autoListNewCar(car, sites = [], mode = "review") {
   }
   return results;
 }
+
+
+// Đổi giá xe trên ToyotaSureHub → tạo job cho tiện ích đổi giá trên Bonbanh / oto.com.vn
+// (Marketplace chỉ ghi số đầu tiên của giá nên không cần đổi). Lỗi thì bỏ qua.
+export async function queuePriceUpdate(carId, oldPrice, newPrice) {
+  oldPrice = Number(oldPrice) || 0;
+  newPrice = Number(newPrice) || 0;
+  if (!newPrice || oldPrice === newPrice) return [];
+  try {
+    const { data, error } = await supabase
+      .from("site_listings")
+      .select("*")
+      .eq("car_id", String(carId))
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    const rows = data || [];
+    const { data: carRow } = await supabase.from("cars").select("brand,model,version,year,price,status").eq("id", carId).maybeSingle();
+    if (!carRow) return [];
+    const created = [];
+    for (const site of ["bonbanh", "otocomvn"]) {
+      const posted = rows.find((r) => r.site === site && (r.action || "post") === "post" && r.status === "success");
+      // Đổi giá liên tiếp: gộp vào job đang chờ (giữ giá cũ ban đầu, lấy giá mới nhất)
+      const waiting = rows.find((r) => r.site === site && r.action === "update_price" && r.status === "pending");
+      if (waiting) {
+        await supabase.from("site_listings").update({ payload: { ...waiting.payload, newPrice } }).eq("id", waiting.id);
+        created.push(site);
+        continue;
+      }
+      const { error: insertError } = await supabase.from("site_listings").insert({
+        car_id: String(carId),
+        site,
+        action: "update_price",
+        mode: "auto",
+        status: "pending",
+        listing_url: posted?.listing_url || null,
+        payload: {
+          ...carRow,
+          oldPrice,
+          newPrice,
+          searchOnly: !posted,
+          imageUrls: [],
+          description: "",
+          listingUrl: posted?.listing_url || "",
+        },
+        logs: [{ at: new Date().toISOString(), message: `💰 Đổi giá ${oldPrice} → ${newPrice} triệu → cập nhật ${SITE_LABELS[site]}` }],
+      });
+      if (!insertError) created.push(site);
+    }
+    return created;
+  } catch (error) {
+    console.warn("queuePriceUpdate:", error.message);
+    return [];
+  }
+}
