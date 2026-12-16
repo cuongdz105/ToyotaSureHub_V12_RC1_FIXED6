@@ -240,6 +240,17 @@ export async function fillFbMarketplace(data, images, opts = {}) {
     fuelN.includes("dien") ? ["Chạy thuần động cơ điện", "Điện"] : ["Xăng", "Gasoline"];
   const gearWants = norm(data.gearbox).includes("tay") ? ["Hộp số sàn", "Số sàn", "Manual"] : ["Hộp số tự động", "Tự động", "Automatic"];
 
+  // phase "fields": ảnh + ô gõ chữ, còn các ô chọn (Năm, Kiểu thân xe...) trả về để
+  //   tiện ích bấm bằng chuột "thật" (chrome.debugger) — Facebook bỏ qua cú bấm giả
+  // phase "finish": chờ nút Tiếp, tick nhóm, đăng/dừng
+  const phase = opts.phase || "all";
+  const combos = [];
+  const pickCombo = async (labelName, wants, o = {}) => {
+    if (phase === "fields") { combos.push({ label: labelName, wants }); return true; }
+    return choose(labelName, wants, o);
+  };
+
+  if (phase !== "finish") {
   // ---------- 1. Ảnh trước (Facebook cần thời gian tải) ----------
   try {
     const input = [...document.querySelectorAll('input[type="file"]')].find((i) => /image/.test(i.accept || ""));
@@ -262,26 +273,26 @@ export async function fillFbMarketplace(data, images, opts = {}) {
 
   // ---------- 2. Thông số ----------
   try {
-    await choose(LABELS.vehicleType, ["Xe hơi/Xe tải", "Ô tô/xe tải", "Car/Truck"]);
+    if (!/xe hơi|ô tô|car/i.test(labelFor(LABELS.vehicleType)?.innerText || "")) await pickCombo(LABELS.vehicleType, ["Xe hơi/Xe tải", "Ô tô/xe tải", "Car/Truck"]);
     await sleep(800);
     const locLabel = labelFor(LABELS.location);
     const locInput = locLabel?.querySelector("input");
     if (locInput && !locInput.value.trim()) await typeInto(LABELS.location, data.location || "Hà Nội", { pickOption: true, required: false });
-    await choose(LABELS.year, [String(data.year || "")]);
+    await pickCombo(LABELS.year, [String(data.year || "")]);
     await typeInto(LABELS.make, data.brand || "Toyota", { pickOption: true });
     await typeInto(LABELS.model, String(data.model || "").slice(0, 60));
     await typeInto(LABELS.mileage, data.km || 0);
     // Ông dặn: giá Marketplace chỉ để số đầu tiên (650 triệu → 6 đ) để khách nhắn hỏi giá
     const firstDigit = String(Math.round(Number(data.price) || 0)).replace(/^0+/, "").charAt(0) || "1";
     await typeInto(LABELS.price, firstDigit);
-    await choose(LABELS.body, bodyWants, { required: false });
+    await pickCombo(LABELS.body, bodyWants, { required: false });
     const clearTitle = [...document.querySelectorAll('input[type="checkbox"]')].find((c) => /quyền sở hữu rõ ràng|clean title/i.test(c.closest("label")?.innerText || c.getAttribute("aria-label") || ""));
     if (clearTitle && !clearTitle.checked) clearTitle.click();
     // Ông dặn: đi từ 50.000 km trở xuống → "Xuất sắc", còn lại → "Tốt"
     const conditionWants = Number(data.km) > 0 && Number(data.km) <= 50000 ? ["Xuất sắc", "Excellent"] : ["Tốt", "Good"];
-    await choose(LABELS.condition, conditionWants, { required: false });
-    await choose(LABELS.fuel, fuelWants, { required: false });
-    await choose(LABELS.gearbox, gearWants, { required: false });
+    await pickCombo(LABELS.condition, conditionWants, { required: false });
+    await pickCombo(LABELS.fuel, fuelWants, { required: false });
+    await pickCombo(LABELS.gearbox, gearWants, { required: false });
     const desc = [data.description, data.km ? `ODO: ${Number(data.km).toLocaleString("vi-VN")} km` : ""].filter(Boolean).join("\n\n");
     await typeInto(LABELS.description, desc);
   } catch (error) {
@@ -289,6 +300,8 @@ export async function fillFbMarketplace(data, images, opts = {}) {
   }
   if (!data.price) missing.push("Giá");
   if (missing.length) return done(false, "missing", "Thiếu/không khớp: " + missing.join(", "));
+  if (phase === "fields") return done(true, "fields", "", { combos });
+  } // hết phần điền (phase !== "finish")
 
   // ---------- 3. Chờ nút "Tiếp" sáng (ảnh tải xong) ----------
   const findBtn = (re) =>
@@ -369,4 +382,41 @@ export function readFbMarketResult() {
   const onForm = /marketplace\/create/i.test(location.href);
   const link = [...document.querySelectorAll('a[href*="/marketplace/item/"]')].map((a) => a.href)[0] || "";
   return { hasForm: onForm, link, url: location.href, alertText: "" };
+}
+
+
+// ---------- Dùng cho bấm chuột "thật" (chrome.debugger) ----------
+// Trả về toạ độ ô chọn trên màn hình + chữ đang hiện trong ô
+export function fbLabelInfo(labelName) {
+  const norm = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "d").toLowerCase().replace(/\s+/g, " ").trim();
+  const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1; };
+  const label = [...document.querySelectorAll("label")].filter(vis).find((l) => norm(l.innerText).startsWith(norm(labelName)));
+  if (!label) return null;
+  label.scrollIntoView({ block: "center" });
+  const r = label.getBoundingClientRect();
+  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), text: label.innerText.replace(/\s+/g, " ").trim() };
+}
+
+// Tìm lựa chọn đang HIỆN có chữ khớp → toạ độ; không thấy thì cuộn danh sách 1 nấc
+export function fbFindOption(wants, reset) {
+  const norm = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "d").toLowerCase().replace(/\s+/g, " ").trim();
+  const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight; };
+  const opts = [...document.querySelectorAll('[role="option"], [role="menuitemradio"], [role="menuitem"]')].filter(vis);
+  const textOf = (o) => (o.textContent || "").replace(/\s+/g, " ").trim();
+  let hit = null;
+  for (const w of wants.map(norm)) { hit = opts.find((o) => norm(textOf(o)) === w); if (hit) break; }
+  if (!hit) for (const w of wants.map(norm)) { hit = opts.find((o) => { const t = norm(textOf(o)); return t && (t.includes(w) || (w.length > 3 && w.includes(t))); }); if (hit) break; }
+  if (hit) {
+    hit.scrollIntoView({ block: "nearest" });
+    const r = hit.getBoundingClientRect();
+    return { found: true, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), text: textOf(hit), count: opts.length };
+  }
+  if (!opts.length) return { found: false, open: false, count: 0 };
+  let box = opts[0].parentElement;
+  while (box && box !== document.body && box.scrollHeight <= box.clientHeight + 2) box = box.parentElement;
+  if (!box || box === document.body) return { found: false, open: true, canScroll: false, count: opts.length, sample: opts.slice(0, 8).map(textOf).join(", ") };
+  if (reset) { box.scrollTop = 0; return { found: false, open: true, canScroll: true, count: opts.length }; }
+  const top = box.scrollTop;
+  box.scrollTop = top + Math.max(80, Math.floor(box.clientHeight * 0.6));
+  return { found: false, open: true, canScroll: box.scrollTop !== top, count: opts.length, sample: opts.slice(0, 8).map(textOf).join(", ") };
 }

@@ -13,7 +13,7 @@
 import { rest, getSession } from "./supabase.js";
 import { fillBonbanh, readBonbanhResult, markSoldBonbanh } from "./site-bonbanh.js";
 import { fillOto, readOtoResult, markSoldOto } from "./site-oto.js";
-import { fillFbMarketplace, readFbMarketResult } from "./site-fb.js";
+import { fillFbMarketplace, readFbMarketResult, fbLabelInfo, fbFindOption } from "./site-fb.js";
 
 const SITES = {
   bonbanh: {
@@ -213,7 +213,9 @@ async function runJob(job) {
     opened = await openPage(site.url, needFront);
     if (needFront) await chrome.windows.update(opened.windowId, { focused: true, state: "normal" }).catch(() => {});
     await log(`🌐 Đã mở cửa sổ ${site.label}, đang điền…`);
-    result = await runIn(opened.tabId, site.fill, [job.payload || {}, images, { mode: job.mode }]);
+    result = job.site === "fb_marketplace"
+      ? await runFbFlow(opened.tabId, job, images)
+      : await runIn(opened.tabId, site.fill, [job.payload || {}, images, { mode: job.mode }]);
     if (!result) result = { ok: false, code: "script", reason: "Script không trả kết quả.", steps: [] };
   } catch (error) {
     result = { ok: false, code: error.code || "extension", reason: error.message, steps: [] };
@@ -245,6 +247,88 @@ async function runJob(job) {
   notify(`Tin ${site.label} đã điền xong`, `${label}: ông mở cửa sổ ${site.label}, kiểm tra rồi bấm "Đăng tin".`);
   await log(`👀 ${label}: đã điền xong, chờ ông bấm Đăng tin`);
   return { ok: true, reason: `Đã điền xong tin ${site.label}, chờ ông bấm Đăng tin.` };
+}
+
+// ---------------- Facebook Marketplace: bấm chuột "thật" ----------------
+// Facebook bỏ qua cú bấm do script tạo ra ở các ô chọn (Năm, Kiểu thân xe...),
+// nên tiện ích dùng chrome.debugger bấm như chuột thật. Lúc đó Chrome hiện dải
+// vàng "…đang gỡ lỗi trình duyệt này" vài giây — bình thường, xong sẽ tự tắt.
+
+const nowTag = () => new Date().toLocaleTimeString("vi-VN");
+const normText = (t) =>
+  String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "d").toLowerCase().replace(/\s+/g, " ").trim();
+
+async function realClick(tabId, x, y) {
+  const target = { tabId };
+  await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+  await sleep(60);
+  await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+}
+
+async function realEscape(tabId) {
+  const target = { tabId };
+  const key = { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 };
+  await chrome.debugger.sendCommand(target, "Input.dispatchKeyEvent", { type: "keyDown", ...key }).catch(() => {});
+  await chrome.debugger.sendCommand(target, "Input.dispatchKeyEvent", { type: "keyUp", ...key }).catch(() => {});
+}
+
+async function fbRealChoose(tabId, label, wants) {
+  const valueOf = (info) => normText(info?.text || "").replace(normText(label), "").trim();
+  const isWanted = (value) => wants.some((w) => value === normText(w));
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const info = await runIn(tabId, fbLabelInfo, [label]);
+    if (!info) return { ok: false, reason: `không thấy ô "${label}"` };
+    if (isWanted(valueOf(info))) return { ok: true, text: `${info.text.replace(label, "").trim()} (có sẵn)` };
+    await sleep(400);
+    await realClick(tabId, info.x, info.y);
+    await sleep(1000);
+    let res = await runIn(tabId, fbFindOption, [wants, true]);
+    for (let i = 0; i < 60 && !res?.found; i += 1) {
+      if (!res?.open && i > 8) break;
+      if (res?.open && res.canScroll === false) break;
+      await sleep(250);
+      res = await runIn(tabId, fbFindOption, [wants, false]);
+    }
+    if (res?.found) {
+      await sleep(250);
+      await realClick(tabId, res.x, res.y);
+      await sleep(900);
+      const after = await runIn(tabId, fbLabelInfo, [label]);
+      if (isWanted(valueOf(after))) return { ok: true, text: res.text };
+    }
+    await realEscape(tabId);
+    await sleep(500);
+    if (attempt === 1) return { ok: false, reason: res?.open ? `menu mở nhưng không có "${wants[0]}" (có: ${res.sample || "?"})` : "menu không mở" };
+  }
+  return { ok: false, reason: "không chọn được" };
+}
+
+async function runFbFlow(tabId, job, images) {
+  const payload = job.payload || {};
+  const first = await runIn(tabId, fillFbMarketplace, [payload, images, { mode: job.mode, phase: "fields" }]);
+  if (!first?.ok) return first || { ok: false, code: "script", reason: "Script không trả kết quả.", steps: [] };
+  const steps = [...(first.steps || [])];
+  const target = { tabId };
+  try {
+    await chrome.debugger.attach(target, "1.3");
+  } catch (error) {
+    return { ok: false, code: "debugger", reason: "Không bật được bấm chuột thật: " + error.message, steps };
+  }
+  const missing = [];
+  try {
+    await chrome.windows.update((await chrome.tabs.get(tabId)).windowId, { focused: true }).catch(() => {});
+    for (const combo of first.combos || []) {
+      const r = await fbRealChoose(tabId, combo.label, combo.wants);
+      steps.push(`${nowTag()} ${combo.label}: ${r.ok ? r.text : "⚠️ " + r.reason}`);
+      if (!r.ok && /^(Năm|Loại xe)$/.test(combo.label)) missing.push(`${combo.label} "${combo.wants[0]}"`);
+    }
+  } finally {
+    await chrome.debugger.detach(target).catch(() => {});
+  }
+  if (missing.length) return { ok: false, code: "missing", reason: "Thiếu/không khớp: " + missing.join(", "), steps };
+  const fin = await runIn(tabId, fillFbMarketplace, [payload, [], { mode: job.mode, phase: "finish" }]);
+  return { ...(fin || { ok: false, reason: "Script không trả kết quả." }), steps: [...steps, ...((fin && fin.steps) || [])] };
 }
 
 // ---------------- Xe đã bán → chuyển tin về Đã bán ----------------
