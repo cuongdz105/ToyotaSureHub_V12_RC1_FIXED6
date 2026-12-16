@@ -106,9 +106,19 @@ export async function fillFbMarketplace(data, images, opts = {}) {
     const label = labelFor(labelName);
     if (!label) { if (required) missing.push(labelName); return false; }
     const before = new Set(leaves());
-    label.click();
-    await sleep(900);
     const fresh = () => leaves().filter((e) => !before.has(e) && !label.contains(e));
+    // Menu Facebook mở CHẬM (đã thấy trễ vài giây) và các lựa chọn có sẵn nhưng ẩn
+    // → bấm ô rồi chờ tới 6 giây cho lựa chọn hiện ra; chưa hiện thì bấm kiểu chuột thật
+    label.click();
+    for (let i = 0; i < 24 && !fresh().length; i += 1) {
+      await sleep(250);
+      if (i === 8 && !fresh().length) {
+        for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+          label.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+        }
+      }
+    }
+    await sleep(300);
     const findHit = () => {
       const items = fresh();
       for (const want of wants.map(norm).filter(Boolean)) {
