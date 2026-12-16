@@ -50,6 +50,26 @@ export async function fillBonbanh(data, images, opts = {}) {
     return done(false, "no_form", "Không thấy form đăng tin Bonbanh." + pageInfo);
   }
 
+  // Bonbanh nhớ "tin đăng chưa hoàn thiện" (lần điền trước chưa bấm Đăng) và hỏi
+  // "Tiếp tục" / "Tạo tin mới" → luôn chọn "Tạo tin mới" để không lẫn xe cũ
+  const clickNewDraft = async () => {
+    for (let i = 0; i < 4; i += 1) {
+      const btn = [...document.querySelectorAll("button, a, input[type=button], span, div")]
+        .filter((b) => b.offsetParent !== null && !b.children.length)
+        .find((b) => /^tạo tin mới$/i.test((b.innerText || b.value || "").trim()));
+      if (btn) {
+        btn.click();
+        step('Bonbanh hỏi tin chưa hoàn thiện → bấm "Tạo tin mới"');
+        await sleep(2500);
+        return true;
+      }
+      await sleep(500);
+    }
+    return false;
+  };
+  await sleep(2000);
+  await clickNewDraft();
+
   // Kiểm tra còn tin đăng không (My Bonbanh ghi "Tin xe được cấp còn: 11 tin")
   try {
     const html = await (await fetch("/my-bonbanh", { credentials: "include" })).text();
@@ -144,7 +164,7 @@ export async function fillBonbanh(data, images, opts = {}) {
   };
 
   // ---------- 1. Thông số ----------
-  try {
+  const fillFields = async () => {
     await choose("make_id", data.brand || "Toyota", { required: true, name: "Hãng" });
     // Dòng xe tải lại sau khi chọn hãng → chờ danh sách mới
     await sleep(1200);
@@ -177,6 +197,15 @@ export async function fillBonbanh(data, images, opts = {}) {
     await choose("drivetrain", data.drive, { name: "Dẫn động" });
     type("descriptions", data.description);
     step("Đã điền thông số + mô tả");
+  };
+  try {
+    await fillFields();
+    // Hộp "Hoàn thiện tin đăng trước đó" có thể hiện muộn (sau khi trang chạy xong)
+    // → bấm "Tạo tin mới" (web xoá các ô) rồi điền lại từ đầu
+    if (await clickNewDraft()) {
+      missing.length = 0;
+      await fillFields();
+    }
   } catch (error) {
     return done(false, "fill", "Lỗi khi điền form: " + error.message);
   }
@@ -185,6 +214,10 @@ export async function fillBonbanh(data, images, opts = {}) {
   if (missing.length) return done(false, "missing", "Thiếu/không khớp ô bắt buộc: " + missing.join(", "));
 
   // ---------- 2. Ảnh ----------
+  if (await clickNewDraft()) {
+    missing.length = 0;
+    await fillFields();
+  }
   try {
     const inputs = [...document.querySelectorAll('input[type=file][id^="html5_"]')];
     const target = inputs.find((i) => i.parentElement && i.parentElement.offsetParent) || inputs[0];

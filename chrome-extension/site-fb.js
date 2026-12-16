@@ -6,6 +6,7 @@
 // Dò ngày 15/12/2026 (giao diện tiếng Việt):
 //   - Ô chọn là <label role=combobox> "Loại xe", "Năm", "Kiểu thân xe",
 //     "Tình trạng xe", "Loại nhiên liệu", "Hộp số" → bấm, chọn [role=option]
+//   - Giá: chỉ để số đầu tiên của giá (650 triệu → 6) theo cách ông đăng tay
 //   - Ô chữ nằm trong <label>: "Vị trí", "Hãng", "Mẫu xe", "Số dặm đã đi",
 //     "Giá", "Mô tả" (textarea) → React: phải đặt value bằng setter gốc
 //   - Ảnh: input[type=file][accept^=image]
@@ -166,13 +167,17 @@ export async function fillFbMarketplace(data, images, opts = {}) {
     if (locInput && !locInput.value.trim()) await typeInto(LABELS.location, data.location || "Hà Nội", { pickOption: true, required: false });
     await choose(LABELS.year, [String(data.year || "")]);
     await typeInto(LABELS.make, data.brand || "Toyota", { pickOption: true });
-    await typeInto(LABELS.model, [data.model, data.version].filter(Boolean).join(" ").slice(0, 60));
+    await typeInto(LABELS.model, String(data.model || "").slice(0, 60));
     await typeInto(LABELS.mileage, data.km || 0);
-    await typeInto(LABELS.price, Math.round((Number(data.price) || 0) * 1000000));
+    // Ông dặn: giá Marketplace chỉ để số đầu tiên (650 triệu → 6 đ) để khách nhắn hỏi giá
+    const firstDigit = String(Math.round(Number(data.price) || 0)).replace(/^0+/, "").charAt(0) || "1";
+    await typeInto(LABELS.price, firstDigit);
     await choose(LABELS.body, bodyWants, { required: false });
     const clearTitle = [...document.querySelectorAll('input[type="checkbox"]')].find((c) => /quyền sở hữu rõ ràng|clean title/i.test(c.closest("label")?.innerText || c.getAttribute("aria-label") || ""));
     if (clearTitle && !clearTitle.checked) clearTitle.click();
-    await choose(LABELS.condition, ["Xuất sắc", "Rất tốt", "Excellent"], { required: false });
+    // Ông dặn: đi từ 50.000 km trở xuống → "Xuất sắc", còn lại → "Tốt"
+    const conditionWants = Number(data.km) > 0 && Number(data.km) <= 50000 ? ["Xuất sắc", "Excellent"] : ["Tốt", "Good"];
+    await choose(LABELS.condition, conditionWants, { required: false });
     await choose(LABELS.fuel, fuelWants, { required: false });
     await choose(LABELS.gearbox, gearWants, { required: false });
     const desc = [data.description, data.km ? `ODO: ${Number(data.km).toLocaleString("vi-VN")} km` : ""].filter(Boolean).join("\n\n");
