@@ -517,12 +517,15 @@ export async function markSoldOto(data, opts = {}) {
     const warned = () =>
       [...box.parentElement.querySelectorAll("*")].some((el) => el.offsetParent !== null && !el.children.length && /vui lòng nhập giá/i.test(el.textContent));
     const vndFull = newPrice * 1000000;
-    const candidates = [vndFull / 1000, newPrice, vndFull];
+    // Ô "Giá mới" có sẵn đuôi ".000.000" → gõ số TRIỆU (430) là đúng (ông kiểm tra 17/12)
+    const candidates = [newPrice, vndFull / 1000, vndFull];
     let vnd = "";
     for (const value of candidates) {
       setVal(value);
-      await sleep(700);
-      const suffix = ((input.parentElement?.innerText || "").match(/((?:\.000)+)/) || [])[1] || "";
+      input.blur();
+      input.dispatchEvent(new Event("blur", { bubbles: true }));
+      await sleep(900);
+      const suffix = (((input.parentElement?.parentElement || input.parentElement)?.innerText || "").match(/((?:\.000)+)/) || [])[1] || "";
       const shown = Number(String(input.value).replace(/\D/g, "")) * Math.pow(1000, suffix.length / 4);
       step(`Thử gõ ${value} → ô hiện "${input.value}${suffix}"${warned() ? " (bị báo lỗi)" : ""}`);
       if (!warned() && (!suffix || shown === vndFull)) { vnd = String(value); break; }
