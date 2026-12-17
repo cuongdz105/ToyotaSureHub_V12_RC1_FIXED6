@@ -315,7 +315,7 @@ export async function fillOto(data, images, opts = {}) {
     const start = Date.now();
     let ready = 0;
     let lastChange = Date.now();
-    while (Date.now() - start < 4 * 60 * 1000) {
+    while (Date.now() - start < 3 * 60 * 1000) {
       const items = [...document.querySelectorAll("#uploadimage li.upload-item")];
       const now = items.filter((li) => li.getAttribute("rel")).length;
       if (now !== ready) { ready = now; lastChange = Date.now(); }
@@ -326,7 +326,7 @@ export async function fillOto(data, images, opts = {}) {
       await sleep(1500);
     }
     const got = ready - before;
-    if (got < 2) return done(false, "upload", `Ảnh mới tải được ${got}/${files.length} sau 4 phút.`);
+    if (got < 2) return done(false, "upload", `Ảnh mới tải được ${got}/${files.length} sau 3 phút.`);
     step(got < files.length ? `⚠️ Ảnh tải được ${got}/${files.length} (oto.com.vn bỏ ${files.length - got} ảnh, vẫn đăng tiếp)` : "Ảnh đã tải lên xong");
   } catch (error) {
     return done(false, "upload", "Lỗi tải ảnh: " + error.message);
