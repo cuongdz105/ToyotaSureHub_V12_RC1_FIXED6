@@ -47,7 +47,8 @@ const SITES = {
   },
 };
 
-const STUCK_MIN = 15;
+// Quá 5 phút chưa xong → coi như bị kẹt (ông dặn: làm chuẩn chỉ mất ~1 phút)
+const STUCK_MIN = 5;
 const WATCH_KEY = "siteWatch"; // { [tabId]: { jobId, site, windowId, submittedAt } }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -151,7 +152,7 @@ export async function siteTick(settings, { manual = false } = {}) {
   if (!(await getSession())) return { ok: false, reason: "Tiện ích chưa đăng nhập ToyotaSureHub." };
 
   const { state = {} } = await chrome.storage.local.get("state");
-  if (state.siteBusySince && Date.now() - state.siteBusySince < 10 * 60000) return { ok: false, reason: "Đang điền 1 tin web khác." };
+  if (state.siteBusySince && Date.now() - state.siteBusySince < STUCK_MIN * 60000) return { ok: false, reason: "Đang điền 1 tin web khác." };
 
   const hour = new Date().getHours();
   if (!manual && (hour < settings.activeFrom || hour >= settings.activeTo)) return { ok: false, reason: "Ngoài giờ hoạt động." };

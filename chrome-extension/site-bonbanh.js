@@ -261,12 +261,12 @@ export async function fillBonbanh(data, images, opts = {}) {
     };
     const start = Date.now();
     let ok100 = 0;
-    while (Date.now() - start < 4 * 60 * 1000) {
+    while (Date.now() - start < 3 * 60 * 1000) {
       const p = percentText();
       if (p === 100) { ok100 += 1; if (ok100 >= 3) break; } else ok100 = 0;
       await sleep(1000);
     }
-    if (ok100 < 3) return done(false, "upload", "Ảnh tải lên chưa xong sau 4 phút.");
+    if (ok100 < 3) return done(false, "upload", "Ảnh tải lên chưa xong sau 3 phút.");
     // Đếm ảnh thật sự hiện trong khung ảnh xe (ô ảnh đầu tiên, trước "Ảnh giấy tờ")
     const area = target.closest("div[id], td, fieldset") || document.body;
     const thumbs = [...(area.parentElement || area).querySelectorAll("img")].filter((im) => im.offsetParent !== null && im.naturalWidth > 40).length;
