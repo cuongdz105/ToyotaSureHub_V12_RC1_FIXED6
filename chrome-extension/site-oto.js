@@ -405,8 +405,17 @@ export async function fillOto(data, images, opts = {}) {
   await sleep(1200);
   step(`Chọn ${chosenName} (còn ${chosen.left} tin)`);
 
-  const pay = [...document.querySelectorAll("button, a")].filter(vis).find((b) => /^(thanh toán|đăng tin|hoàn tất|xác nhận)$/i.test((b.innerText || "").trim()));
-  if (!pay) return done(false, "no_submit", 'Không thấy nút "Thanh toán".');
+  // CHỈ tìm nút trong khung "Chọn loại tin đăng" — trước đây bấm nhầm nút "ĐĂNG TIN"
+  // ở đầu trang web (mở ra trang đăng tin mới, trống trơn)
+  const typeModal = [...document.querySelectorAll("div")]
+    .filter((d) => vis(d) && /chọn loại tin đăng/i.test(d.textContent) && /quay lại/i.test(d.textContent))
+    .sort((a, b) => a.textContent.length - b.textContent.length)[0];
+  const pay = typeModal
+    ? [...typeModal.querySelectorAll("button, a, input[type=button], input[type=submit]")]
+        .filter(vis)
+        .find((b) => /^(thanh toán|đăng tin|hoàn tất|xác nhận)$/i.test((b.innerText || b.value || "").trim()))
+    : null;
+  if (!pay) return done(false, "no_submit", typeModal ? 'Không thấy nút "Thanh toán" trong khung chọn loại tin.' : 'Không thấy khung "Chọn loại tin đăng".');
 
   if (opts.mode !== "auto") {
     pay.scrollIntoView({ block: "center" });
