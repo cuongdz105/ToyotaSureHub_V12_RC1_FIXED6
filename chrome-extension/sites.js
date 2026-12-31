@@ -12,7 +12,7 @@
 
 import { rest, getSession } from "./supabase.js";
 import { fillBonbanh, readBonbanhResult, markSoldBonbanh } from "./site-bonbanh.js";
-import { fillOto, readOtoResult, markSoldOto } from "./site-oto.js";
+import { fillOto, readOtoResult, markSoldOto, openOtoUnpaidTab, payOtoUnpaid } from "./site-oto.js";
 import { fillFbMarketplace, readFbMarketResult, fbLabelInfo, fbFindOption, fbNextGroup, fbGroupChecked } from "./site-fb.js";
 
 const SITES = {
@@ -459,6 +459,59 @@ async function runUpdatePrice(job, site) {
   return { ok: false, reason: result?.reason || "" };
 }
 
+// ---------------- oto.com.vn: thanh toán nốt tin "Thiếu phí" ----------------
+
+const payingTabs = new Set(); // tab đang thanh toán → bỏ qua mọi lần trang tải lại
+
+async function openOtoUnpaid(tabId) {
+  await chrome.tabs.update(tabId, { url: SITES.otocomvn.manageUrl });
+  await waitComplete(tabId, 30000);
+  await sleep(2500);
+  const tab = await runIn(tabId, openOtoUnpaidTab, []);
+  await sleep(6000);
+  return tab || { found: false, id: "" };
+}
+
+async function finishOto(tabId, job) {
+  const p = job.payload || {};
+  const label = `oto.com.vn · ${p.model || ""} ${p.year || ""}`;
+  job = await patchJob(job, { status: "processing" }, "💳 Đang kiểm tra mục Thiếu phí trên oto.com.vn");
+  let steps = [];
+  let result;
+  let id = "";
+  try {
+    const tab = await openOtoUnpaid(tabId);
+    id = tab.id;
+    if (!tab.found) throw new Error('Không thấy mục "Thiếu phí" ở trang Quản lý tin rao.');
+    result = await runIn(tabId, payOtoUnpaid, [p, { id }]);
+    if (!result) throw new Error("Script thanh toán không trả kết quả.");
+    steps = result.steps || [];
+    id = result.id || id;
+    if (result.ok && result.code === "paid") {
+      await sleep(7000);
+      const again = await openOtoUnpaid(tabId);
+      if (!again.found) throw new Error('Đã bấm Thanh toán nhưng không mở lại được mục "Thiếu phí" để kiểm tra.');
+      const check = await runIn(tabId, payOtoUnpaid, [p, { id, check: true }]);
+      if (!check?.ok) result = { ok: false, code: "still_unpaid", reason: check?.reason || "Không kiểm tra lại được tin." };
+    }
+  } catch (error) {
+    result = { ok: false, reason: error.message };
+  }
+  const payload = { ...p, lastSteps: [...(p.lastSteps || []), ...steps].slice(-25) };
+  // Giữ mã tin trong link để lúc đổi giá / đã bán tìm đúng tin
+  const listing_url = id ? `${SITES.otocomvn.manageUrl}#aidxc${id}` : SITES.otocomvn.manageUrl;
+  if (!result.ok) {
+    await patchJob(job, { status: "manual_ready", error_reason: result.reason, listing_url, payload }, `⚠️ ${result.reason} — ông vào Quản lý tin rao → Thiếu phí → Thanh toán giúp`);
+    await log(`⚠️ ${label}: ${result.reason}`, "error");
+    notify(result.code === "quota" ? "⛔ Hết tin đăng oto.com.vn" : "oto.com.vn: tin còn Thiếu phí", `${label}: ${result.reason}`);
+    return;
+  }
+  const how = result.code === "paid" ? `, đã thanh toán bằng ${result.name}` : "";
+  await patchJob(job, { status: "success", error_reason: "", listing_url, payload, posted_at: new Date().toISOString() }, `✅ Đã gửi tin lên oto.com.vn${id ? ` (mã ${id})` : ""}${how}`);
+  await log(`✅ ${label}: đã gửi tin${how}`);
+  notify("Đã đăng tin oto.com.vn", `${label}${how}. Tin thường phải chờ web duyệt mới hiện.`);
+}
+
 // ---------------- Canh tab sau khi bấm Đăng tin ----------------
 // Đăng ký ở cấp trên cùng (background.js import file này) để service worker
 // thức dậy khi tab tải lại.
@@ -466,6 +519,7 @@ async function runUpdatePrice(job, site) {
 chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   // Trang thường: chờ tải xong; Facebook (SPA) đổi link mà không tải lại → bắt cả info.url
   if (info.status !== "complete" && !info.url) return;
+  if (payingTabs.has(tabId)) return;
   if (info.url) await sleep(2500);
   const watch = await getWatch();
   const item = watch[tabId];
@@ -498,10 +552,16 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
     return;
   }
 
+  if (payingTabs.has(tabId)) return;
+  if (item.site === "otocomvn") payingTabs.add(tabId);
   delete watch[tabId];
   await setWatch(watch);
   const job = (await rest("GET", `site_listings?select=*&id=eq.${item.jobId}`))?.[0];
-  if (!job || job.status === "success" || job.status === "cancelled") return;
+  if (!job || job.status === "success" || job.status === "cancelled") { payingTabs.delete(tabId); return; }
+  if (item.site === "otocomvn") {
+    try { await finishOto(tabId, job); } finally { payingTabs.delete(tabId); }
+    return;
+  }
   await patchJob(
     job,
     { status: "success", error_reason: "", listing_url: read?.link || read?.url || tab.url || "", posted_at: new Date().toISOString() },
