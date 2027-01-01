@@ -28,6 +28,7 @@ import {
 
 import CarRowActions from "../components/CarList/CarRowActions";
 import CarTable from "../components/CarList/CarTable";
+import SoldCleanupBanner from "../components/CarList/SoldCleanupBanner";
 
 function getCampaignsForCar(carId) {
     return loadCampaigns().filter((campaign) => String(campaign.carId) === String(carId));
@@ -508,6 +509,8 @@ try {
                     "sold" && (
 
                     <div>
+
+                        <SoldCleanupBanner soldCars={soldCars} />
 
                         {filteredCars.length ===
                             0 ? (

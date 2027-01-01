@@ -122,3 +122,18 @@ Dùng: trang xe → chỉnh thông số/mô tả → **📤 Gửi cho tiện íc
 - Ô "Số dặm đã đi" điền số km (người Việt quen đọc km), mô tả có ghi rõ ODO km.
 - Chờ duyệt: dừng khi nút "Tiếp" sáng; Tự đăng: bấm "Tiếp" → "Đăng".
 - Xe đã bán: tiện ích mở trang "Bán hàng" Marketplace, ông bấm "Đánh dấu là đã bán".
+
+## 📄 v1.4.0 — Fanpage đứng tên đăng nhóm
+
+Fanpage là 1 "tài khoản" riêng, chạy ở **1 hồ sơ Chrome riêng**.
+
+1. Trên Facebook: chuyển sang fanpage rồi xin vào các nhóm (nhóm phải cho phép Trang tham gia).
+2. ToyotaSureHub → *Tài khoản Facebook* → thêm tài khoản cho fanpage → *Quản lý nhóm* → bỏ "cho phép tất cả", chỉ tick nhóm fanpage **đã được duyệt**.
+3. Tạo hồ sơ Chrome thứ 3, đăng nhập nick quản trị, **chuyển sang fanpage** và để nguyên như vậy.
+4. Cài tiện ích, chọn tài khoản fanpage → Lưu. Hộp xác nhận phải ghi **FANPAGE**.
+5. Bấm **🧪 Thử nhóm** trước khi bật công tắc.
+
+- Tiện ích đọc cookie `i_user` để biết Chrome đang đứng tên fanpage. Chuyển nhầm về nick cá nhân (hoặc ngược lại) → tự tắt, không đăng.
+- Fanpage chưa vào nhóm → chỉ bỏ nhóm đó khỏi danh sách của fanpage, không tắt nhóm của các nick khác.
+- Hồ sơ fanpage không nhận job 🧱 Tường (bài trên trang đã đăng qua API).
+- Không bật "🌐 Đăng tin web" ở hồ sơ này.
