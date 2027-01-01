@@ -14,6 +14,7 @@ import { rest, getSession } from "./supabase.js";
 import { postToFacebook } from "./poster.js";
 import { DEFAULT_SETTINGS } from "./defaults.js";
 import { siteTick } from "./sites.js";
+import { getFbIdentity } from "./identity.js";
 
 const ALARM = "tsh-tick";
 const MAX_ATTEMPTS = 2;               // Thử tối đa 2 lần rồi mới báo Thất bại
@@ -132,19 +133,10 @@ function appendJobLog(job, message) {
 // trong popup thì Chrome Fly Dragon vẫn nhận job của Cương và đăng bằng Fly Dragon.
 // Giờ tiện ích đọc cookie c_user (UID Facebook đang đăng nhập) và chỉ chạy khi
 // UID đó khớp với nick đã gắn lúc bấm "Lưu cài đặt".
-
-export async function getFbUid() {
-  for (const url of ["https://www.facebook.com", "https://web.facebook.com"]) {
-    try {
-      const cookie = await chrome.cookies.get({ url, name: "c_user" });
-      if (cookie?.value) return cookie.value;
-    } catch { /* bỏ qua */ }
-  }
-  return "";
-}
+// Chrome đã chuyển sang fanpage thì UID là ID của fanpage (xem identity.js).
 
 async function checkFbIdentity(settings) {
-  const uid = await getFbUid();
+  const { uid, isPage } = await getFbIdentity();
   if (!uid) return { ok: false, reason: "Chrome này chưa đăng nhập Facebook." };
   if (!settings.boundFbUid) {
     return { ok: false, reason: 'Chưa xác nhận nick Facebook cho tiện ích. Ông mở tiện ích, chọn đúng tài khoản rồi bấm "Lưu cài đặt".' };
@@ -156,7 +148,7 @@ async function checkFbIdentity(settings) {
       reason: `Chrome đang đăng nhập nick Facebook khác (UID ${uid}) với nick đã gắn cho "${settings.accountName}" (UID ${settings.boundFbUid})`,
     };
   }
-  return { ok: true, uid };
+  return { ok: true, uid, isPage };
 }
 
 // ---------------- Lịch chạy ----------------
@@ -288,6 +280,11 @@ async function tick({ manual, only = null }) {
   for (const kind of only ? [only] : KINDS) {
     const limits = kindLimits(settings, kind);
     if (!manual && !limits.on) continue;
+    // Bài trên trang của fanpage đã đăng qua API (fb-page-post) → ở đây chỉ đăng nhóm
+    if (identity.isPage && kind === "profile") {
+      if (only) reasons.push("fanpage chỉ dùng tiện ích để đăng nhóm");
+      continue;
+    }
 
     const count = await postedToday(kind);
     if (count >= limits.daily) {
@@ -305,7 +302,7 @@ async function tick({ manual, only = null }) {
 
     await patchState({ busySince: Date.now() });
     try {
-      return await runJob(job, kind, settings);
+      return await runJob(job, kind, settings, identity);
     } finally {
       await patchState({ busySince: null });
     }
@@ -565,7 +562,7 @@ async function prepare(job, kind, settings, { dryRun = false } = {}) {
   };
 }
 
-async function runJob(job, kind, settings) {
+async function runJob(job, kind, settings, identity) {
   const label = job.payload?.account?.name || settings.accountName || "tài khoản";
   const where = kind === "group" ? `nhóm "${job.payload?.group?.name || "?"}"` : "tường";
   await log(`Bắt đầu đăng ${where} (${label})`);
@@ -582,6 +579,9 @@ async function runJob(job, kind, settings) {
     const images = await fetchImages(await resolveImageUrls(job));
     if (!images.length) throw Object.assign(new Error("Job chưa có ảnh."), { code: "no_image" });
     opened = await openFacebook(prep.url);
+    // Kiểm tra lại sát lúc đăng: lỡ ông vừa chuyển qua lại giữa nick và fanpage
+    const now = await checkFbIdentity(settings);
+    if (!now.ok) throw Object.assign(new Error(now.reason), { code: "wrong_identity" });
     result = await runInTab(opened.tabId, job, images, prep.opts);
   } catch (error) {
     result = { ok: false, code: error.code || "extension", reason: error.message, steps: [] };
@@ -626,11 +626,12 @@ async function runJob(job, kind, settings) {
 
   // ----- Thất bại -----
   const attempts = Number(job.attempts) || 1;
-  const fatal = ["blocked", "checkpoint", "login"].includes(result.code);
+  const fatal = ["blocked", "checkpoint", "login", "wrong_identity"].includes(result.code);
   const permanent = ["not_member", "no_url", "no_image"].includes(result.code);
   // Nếu đã bấm Đăng mà không rõ kết quả → không tự thử lại (tránh đăng trùng)
   const unsure = result.code === "timeout" || (result.steps || []).some((s) => s.includes("Đã bấm \"Đăng\""));
-  const retry = !fatal && !permanent && !unsure && attempts < MAX_ATTEMPTS;
+  // Sai nick: bài chưa hề đăng → trả job về chờ, bật lại công tắc là chạy tiếp
+  const retry = result.code === "wrong_identity" || (!fatal && !permanent && !unsure && attempts < MAX_ATTEMPTS);
 
   const nextStatus = unsure ? "manual_ready" : retry ? "pending" : "failed";
   await rest("PATCH", `facebook_queue?id=eq.${job.id}`, {
@@ -659,7 +660,10 @@ async function runJob(job, kind, settings) {
     notify("ToyotaSureHub Auto Wall đã TẠM DỪNG", result.reason);
     await log(`⛔ Tạm dừng tự động: ${result.reason}`, "error");
   } else {
-    if (result.code === "not_member") await disableGroup(job, settings, result.reason);
+    if (result.code === "not_member") {
+      if (identity?.isPage) await excludeGroupForAccount(job, settings, result.reason);
+      else await disableGroup(job, settings, result.reason);
+    }
     // Lỗi chắc chắn không đăng được (chưa vào nhóm, thiếu link...) → chuyển job kế tiếp sau 1 phút, không bắt chờ 10 phút
     await patchKind(kind, { nextAllowedAt: Date.now() + (permanent ? 1 : 10) * 60000 });
     await log(`❌ ${KIND_LABEL[kind]}: ${result.reason} → ${nextStatus === "pending" ? "sẽ thử lại" : nextStatus === "manual_ready" ? "chờ ông kiểm tra" : "báo Thất bại"}`, "error");
@@ -688,6 +692,34 @@ async function disableGroup(job, settings, reason) {
     await log(`⛔ Đã tắt nhóm "${job.payload?.group?.name || job.group_id}" (chưa là thành viên)${others?.length ? `, bỏ qua thêm ${others.length} job cùng nhóm` : ""}.`, "warn");
   } catch (error) {
     await log("Không tắt được nhóm chưa tham gia: " + error.message, "warn");
+  }
+}
+
+// FANPAGE chưa vào nhóm → chỉ bỏ nhóm đó khỏi danh sách của RIÊNG fanpage.
+// Không tắt nhóm, vì 2 nick cá nhân vẫn đang đăng vào đó.
+async function excludeGroupForAccount(job, settings, reason) {
+  if (!job.group_id) return;
+  const accountId = encodeURIComponent(job.account_id || settings.accountId);
+  const groupId = String(job.group_id);
+  try {
+    const rows = await rest("GET", `facebook_accounts?select=id,metadata&id=eq.${accountId}&limit=1`);
+    if (!rows?.[0]) throw new Error("không tìm thấy tài khoản fanpage");
+    const metadata = rows[0].metadata || {};
+    const without = (metadata.allowedGroupIds || []).filter((id) => String(id) !== groupId);
+    const excluded = [...new Set([...(metadata.excludedGroupIds || []).map(String), groupId])];
+    await rest("PATCH", `facebook_accounts?id=eq.${accountId}`, {
+      metadata: metadata.allowAllGroups === false
+        ? { ...metadata, allowedGroupIds: without }
+        : { ...metadata, excludedGroupIds: excluded },
+    });
+    const others = await rest(
+      "PATCH",
+      `facebook_queue?group_id=eq.${job.group_id}&account_id=eq.${accountId}&status=eq.pending&id=neq.${job.id}`,
+      { status: "failed", error_reason: reason, updated_at: new Date().toISOString() }
+    );
+    await log(`⛔ Fanpage chưa vào nhóm "${job.payload?.group?.name || groupId}" → bỏ nhóm này khỏi danh sách của fanpage (các nick khác không ảnh hưởng)${others?.length ? `, bỏ qua thêm ${others.length} job` : ""}.`, "warn");
+  } catch (error) {
+    await log("Không bỏ được nhóm khỏi danh sách fanpage: " + error.message, "warn");
   }
 }
 
@@ -727,6 +759,9 @@ async function writeReport(job, kind, settings, shared, carHint) {
 async function dryRun(kind) {
   const settings = await getSettings();
   if (!settings.accountId) return { ok: false, reason: "Chưa chọn tài khoản Facebook." };
+  const identity = await checkFbIdentity(settings);
+  if (!identity.ok) return { ok: false, reason: identity.reason };
+  if (identity.isPage && kind === "profile") return { ok: false, reason: "Chrome này đang là fanpage — ông dùng nút 🧪 Thử nhóm." };
 
   const rows = await rest(
     "GET",

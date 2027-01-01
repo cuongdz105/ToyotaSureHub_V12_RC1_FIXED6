@@ -1,15 +1,6 @@
 import { DEFAULT_SETTINGS } from "./defaults.js";
 import { signIn, signOut, getSession, rest } from "./supabase.js";
-
-async function getFbUid() {
-  for (const url of ["https://www.facebook.com", "https://web.facebook.com"]) {
-    try {
-      const cookie = await chrome.cookies.get({ url, name: "c_user" });
-      if (cookie?.value) return cookie.value;
-    } catch { /* bỏ qua */ }
-  }
-  return "";
-}
+import { getFbIdentity } from "./identity.js";
 
 const uidFromProfileUrl = (url) => {
   const m = String(url || "").match(/[?&]id=(\d+)/) || String(url || "").match(/facebook\.com\/(\d{6,})(?:[/?#]|$)/);
@@ -18,7 +9,8 @@ const uidFromProfileUrl = (url) => {
 
 async function showFbWho(s) {
   const el = $("fbWho");
-  const uid = await getFbUid();
+  const { uid, isPage } = await getFbIdentity();
+  const kindName = isPage ? "FANPAGE" : "nick cá nhân";
   el.innerHTML = "";
   if (!uid) {
     el.className = "hint err";
@@ -28,16 +20,16 @@ async function showFbWho(s) {
   const link = document.createElement("a");
   link.href = `https://www.facebook.com/profile.php?id=${uid}`;
   link.target = "_blank";
-  link.textContent = "bấm vào đây để xem trang cá nhân";
+  link.textContent = "bấm vào đây để xem trang";
   const ok = s.boundFbUid && s.boundFbUid === uid;
   const wrong = s.boundFbUid && s.boundFbUid !== uid;
   el.className = "hint " + (ok ? "ok" : wrong ? "err" : "");
   el.append(
     ok
-      ? `✅ Nick Facebook của Chrome này đã gắn với "${s.accountName}" (UID ${uid}) — `
+      ? `✅ Chrome này đang là ${kindName}, đã gắn với "${s.accountName}" (UID ${uid}) — `
       : wrong
-        ? `⛔ Chrome đang đăng nhập nick KHÁC (UID ${uid}) với nick đã gắn cho "${s.accountName}" — `
-        : `Chrome đang đăng nhập Facebook UID ${uid}, chưa gắn tài khoản — `,
+        ? `⛔ Chrome đang là ${kindName} UID ${uid}, KHÁC với nick đã gắn cho "${s.accountName}" — `
+        : `Chrome đang là ${kindName} UID ${uid}, chưa gắn tài khoản — `,
     link
   );
 }
@@ -218,22 +210,23 @@ $("save").addEventListener("click", async () => {
 
   // Gắn nick Facebook đang đăng nhập trong Chrome này với tài khoản đã chọn
   if (patch.accountId) {
-    const uid = await getFbUid();
+    const { uid, isPage } = await getFbIdentity();
+    const kindName = isPage ? "FANPAGE" : "nick cá nhân";
     if (!uid) {
       setMsg("Chrome này chưa đăng nhập Facebook. Ông đăng nhập Facebook trước rồi bấm Lưu lại.", "err");
       return;
     }
     const expected = uidFromProfileUrl(select.selectedOptions[0]?.dataset.profileUrl);
     if (expected && expected !== uid) {
-      setMsg(`Sai nick: Chrome này đang đăng nhập UID ${uid}, nhưng "${patch.accountName}" là UID ${expected}. Ông chọn lại tài khoản cho đúng.`, "err");
+      setMsg(`Sai nick: Chrome này đang là ${kindName} UID ${uid}, nhưng "${patch.accountName}" là UID ${expected}. Ông chọn lại tài khoản cho đúng.`, "err");
       return;
     }
     const s = await getSettings();
     if (s.boundFbUid !== uid || s.accountId !== patch.accountId) {
       const sure = confirm(
-        `Chrome này đang đăng nhập Facebook UID ${uid}.\n\n` +
-          `Ông xác nhận đây đúng là nick "${patch.accountName}"?\n\n` +
-          `(Chưa chắc thì bấm Huỷ, rồi bấm link "xem trang cá nhân" trong phần cài đặt để kiểm tra.)`
+        `Chrome này đang đứng tên ${kindName}, UID ${uid}.\n\n` +
+          `Ông xác nhận đây đúng là "${patch.accountName}"?\n\n` +
+          `(Chưa chắc thì bấm Huỷ, rồi bấm link "xem trang" trong phần cài đặt để kiểm tra.)`
       );
       if (!sure) {
         setMsg("Chưa lưu. Ông kiểm tra lại nick Facebook rồi bấm Lưu.", "err");
