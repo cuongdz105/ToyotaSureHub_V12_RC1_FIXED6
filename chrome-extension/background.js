@@ -109,6 +109,63 @@ async function addShared(carId, names) {
   await patchState({ shared: { date: todayKey(), byCar: { ...all, [key]: current } } });
 }
 
+// Tên nhóm trong app đôi khi dính đuôi "Nhóm Công khai · 144,2K thành viên"
+// (chép từ Facebook) → bỏ đuôi để so đúng với tên trong danh sách chia sẻ.
+function cleanGroupName(name) {
+  return String(name || "")
+    .normalize("NFC")
+    .replace(/(\S)\s*[·•-]?\s*(nhóm (công khai|riêng tư|kín)|public group|private group)\s*([·•].*)?$/i, "$1")
+    .trim();
+}
+
+// Những nhóm ĐÃ có xe này hôm nay (của tài khoản này), tính cả nhóm chính lẫn nhóm
+// chia sẻ thêm. Đọc từ FB Queue nên đủ cả bài ông tự đăng tay và bài máy khác đăng;
+// cộng thêm danh sách chia sẻ lưu trong máy.
+async function groupsPostedToday(job, settings) {
+  const posted = { ids: new Set(), names: await sharedToday(job.car_id) };
+  if (!job.car_id) return posted;
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const rows = await rest(
+    "GET",
+    `facebook_queue?select=id,group_id,updated_at,payload&target_type=eq.group&status=eq.success` +
+      `&account_id=eq.${encodeURIComponent(job.account_id || settings.accountId)}&car_id=eq.${encodeURIComponent(job.car_id)}` +
+      `&updated_at=gte.${encodeURIComponent(midnight.toISOString())}&limit=200`
+  );
+  const fromQueue = {};
+  for (const row of rows || []) {
+    const result = row.payload?.result || {};
+    // Bài cũ bị sửa lại hôm nay thì updated_at mới, nhưng ngày đăng thật vẫn cũ
+    if (new Date(result.completedAt || row.updated_at) < midnight) continue;
+    if (row.group_id) posted.ids.add(String(row.group_id));
+    for (const name of [cleanGroupName(row.payload?.group?.name), ...(result.sharedGroups || [])]) {
+      const key = norm(name);
+      if (key) fromQueue[key] = (fromQueue[key] || 0) + 1;
+    }
+  }
+  // 1 lượt chia sẻ có mặt ở cả 2 nơi → lấy số lớn hơn, không cộng dồn
+  for (const [key, count] of Object.entries(fromQueue)) posted.names[key] = Math.max(posted.names[key] || 0, count);
+  return posted;
+}
+
+function alreadyPosted(job, posted) {
+  if (!job.car_id) return false;
+  if (job.group_id && posted.ids.has(String(job.group_id))) return true;
+  return Boolean(posted.names[norm(cleanGroupName(job.payload?.group?.name))]);
+}
+
+// Chưa mở Facebook, chưa đăng gì → chỉ đánh dấu bỏ qua kèm lý do
+async function skipDuplicate(row) {
+  const reason = "Bỏ qua: hôm nay xe này đã đăng vào nhóm này rồi.";
+  const done = await rest("PATCH", `facebook_queue?id=eq.${row.id}&status=eq.pending`, {
+    status: "failed",
+    error_reason: reason,
+    updated_at: new Date().toISOString(),
+    payload: appendJobLog(row, `⏭️ ${reason} Muốn đăng lại thì ngày mai bấm thử lại.`),
+  });
+  if (done?.length) await log(`⏭️ Bỏ qua nhóm "${row.payload?.group?.name || "?"}": hôm nay xe này đã đăng ở đó rồi.`);
+}
+
 async function log(message, level = "info") {
   const { logs = [] } = await chrome.storage.local.get("logs");
   logs.unshift({ at: new Date().toISOString(), level, message });
@@ -319,9 +376,13 @@ async function pickJob(settings, kind, { ignoreSchedule = false, fbUid = "" } = 
     `facebook_queue?select=*&target_type=eq.${kind}&status=eq.pending` +
       `&account_id=eq.${encodeURIComponent(settings.accountId)}` +
       scheduleFilter +
-      `&order=created_at.asc&limit=5`
+      `&order=created_at.asc&limit=20`
   );
   for (const row of rows || []) {
+    if (kind === "group" && alreadyPosted(row, await groupsPostedToday(row, settings))) {
+      await skipDuplicate(row);
+      continue;
+    }
     // Nhận job: chỉ thành công nếu job vẫn còn "pending" (tránh 2 nơi cùng đăng)
     const claimed = await rest(
       "PATCH",
@@ -556,7 +617,7 @@ async function prepare(job, kind, settings, { dryRun = false } = {}) {
     opts: {
       dryRun,
       share: max > 0 && keywords.length
-        ? { keywords, max, skip: await sharedToday(job.car_id), exclude: [job.payload?.group?.name || ""], blockers: KEYWORD_BLOCKERS }
+        ? { keywords, max, skip: (await groupsPostedToday(job, settings)).names, exclude: [cleanGroupName(job.payload?.group?.name)], blockers: KEYWORD_BLOCKERS }
         : null,
     },
   };

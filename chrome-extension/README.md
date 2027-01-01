@@ -137,3 +137,9 @@ Fanpage là 1 "tài khoản" riêng, chạy ở **1 hồ sơ Chrome riêng**.
 - Fanpage chưa vào nhóm → chỉ bỏ nhóm đó khỏi danh sách của fanpage, không tắt nhóm của các nick khác.
 - Hồ sơ fanpage không nhận job 🧱 Tường (bài trên trang đã đăng qua API).
 - Không bật "🌐 Đăng tin web" ở hồ sơ này.
+
+## ⏭️ v1.4.2 — Không đăng trùng xe vào 1 nhóm trong ngày
+
+- Trước khi nhận job nhóm, tiện ích xem hôm nay tài khoản đó đã đăng **xe này** vào **nhóm này** chưa (cả nhóm chính lẫn nhóm chia sẻ thêm, cả bài đăng tay đã xác nhận). Rồi thì bỏ qua, ghi lý do trong nhật ký job.
+- Lúc chia sẻ thêm cũng không tick lại nhóm chính của các bài trước.
+- Tính riêng từng tài khoản, từng xe: xe khác vẫn vào được nhóm đó.
