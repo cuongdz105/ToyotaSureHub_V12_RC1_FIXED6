@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ToyotaSureHub Auto Wall",
   "short_name": "TSH Auto Wall",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Tự đăng Tường cá nhân, Hội nhóm Facebook và tin rao Bonbanh, oto.com.vn từ ToyotaSureHub.",
   "minimum_chrome_version": "116",
   "action": {

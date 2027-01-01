@@ -417,6 +417,23 @@ export async function fillOto(data, images, opts = {}) {
     : null;
   if (!pay) return done(false, "no_submit", typeModal ? 'Không thấy nút "Thanh toán" trong khung chọn loại tin.' : 'Không thấy khung "Chọn loại tin đăng".');
 
+  // Chờ khung tính xong ("Hệ thống sẽ trừ 1 tin...") rồi mới cho bấm Thanh toán
+  for (let i = 0; i < 12 && !/tru \d+ tin/.test(norm(typeModal.innerText)); i += 1) await sleep(500);
+
+  // Từ cuối 12/2026: bấm Thanh toán xong web hiện "Giao dịch thành công" + mã tin,
+  // nhưng tin còn nằm ở mục "Thiếu phí". Thấy khung đó → nhớ mã tin rồi sang trang
+  // Quản lý tin rao; sites.js canh tab sẽ thanh toán nốt (payOtoUnpaid).
+  sessionStorage.removeItem("tshOtoId");
+  const watcher = setInterval(() => {
+    const text = norm(document.body.innerText);
+    if (!text.includes("giao dich thanh cong")) return;
+    const id = (text.match(/ma (?:dang )?tin\D{0,10}(\d{6,})/) || [])[1];
+    if (!id) return;
+    clearInterval(watcher);
+    sessionStorage.setItem("tshOtoId", id);
+    setTimeout(() => { location.href = "https://oto.com.vn/member/quan-ly-tin-rao"; }, 1500);
+  }, 500);
+
   if (opts.mode !== "auto") {
     pay.scrollIntoView({ block: "center" });
     return done(true, "review", "", { submitted: false, note: `Đã chọn ${chosenName}` });
@@ -438,6 +455,112 @@ export function readOtoResult() {
     .join(" | ")
     .slice(0, 300);
   return { hasForm: Boolean(form), link: link || "", url: location.href, alertText };
+}
+
+// ==========================================================
+// TIN "THIẾU PHÍ" → thanh toán nốt bằng lượt tin có sẵn
+// ==========================================================
+// Theo ảnh ông gửi 31/12/2026: Quản lý tin rao → mục "Thiếu phí (N)" → nút
+// "Thanh toán" của tin → khung "Chọn loại tin đăng" → "Thanh toán".
+
+// Mở mục "Thiếu phí" (có thể làm trang tải lại nên bấm trễ, trả kết quả trước)
+export function openOtoUnpaidTab() {
+  const id = sessionStorage.getItem("tshOtoId") || "";
+  const tab = [...document.querySelectorAll("a, button, li, span, div")]
+    .filter((el) => el.offsetParent !== null && /^thiếu phí\s*(\(\s*\d+\s*\))?$/i.test((el.innerText || "").trim().normalize("NFC")))
+    .pop();
+  if (tab) setTimeout(() => tab.click(), 100);
+  return { found: Boolean(tab), id };
+}
+
+// opts.check = true → chỉ xem tin còn ở mục Thiếu phí không, không bấm gì
+export async function payOtoUnpaid(data, opts = {}) {
+  const steps = [];
+  const step = (m) => steps.push(`${new Date().toLocaleTimeString("vi-VN")} ${m}`);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const done = (ok, code, reason, extra = {}) => ({ ok, code, reason: reason || "", steps, ...extra });
+  const norm = (t) =>
+    String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "d").toLowerCase().replace(/\s+/g, " ").trim();
+  const vis = (el) => el && el.offsetParent !== null;
+  const textOf = (b) => norm(b.innerText || b.value);
+  const payButtons = (scope) =>
+    [...scope.querySelectorAll("button, a, input[type=button], input[type=submit]")].filter((b) => vis(b) && textOf(b) === "thanh toan");
+
+  // Chỉ tin thiếu phí mới có nút "Thanh toán"
+  const priceOf = (text) => {
+    const ty = text.match(/(\d+)\s*(?:ti|ty)\b(?:\s*(\d+)\s*trieu)?/);
+    if (ty) return Number(ty[1]) * 1000 + Number(ty[2] || 0);
+    const tr = text.match(/(\d+)\s*trieu/);
+    return tr ? Number(tr[1]) : 0;
+  };
+  const cards = [...document.querySelectorAll("div.item-news")]
+    .map((el) => {
+      const text = norm(el.innerText);
+      const id = (el.className.match(/item-news-(\d+)/) || text.match(/ma tin:?\s*(\d{6,})/) || [])[1] || "";
+      return { el, id, text, price: priceOf(text), pay: payButtons(el)[0] };
+    })
+    .filter((c) => c.id && c.pay);
+
+  const found = opts.id
+    ? cards.filter((c) => c.id === opts.id)
+    : cards.filter((c) => c.text.includes(`${norm(data.model)} ${data.year}`) && c.price === Number(data.price));
+  if (!found.length) return done(true, "not_unpaid", "", { id: opts.id || "" });
+  if (found.length > 1) return done(false, "ambiguous", `Có ${found.length} tin giống nhau ở mục Thiếu phí (${found.map((c) => c.id).join(", ")}).`);
+  const target = found[0];
+  if (opts.check) return done(false, "still_unpaid", `Tin mã ${target.id} vẫn ở mục Thiếu phí.`, { id: target.id });
+
+  step(`Tin mã ${target.id} ở mục Thiếu phí → bấm Thanh toán`);
+  target.pay.click();
+
+  // Mọi thao tác sau đây chỉ làm TRONG khung "Chọn loại tin đăng"
+  const findModal = () =>
+    [...document.querySelectorAll("div")]
+      .filter((d) => vis(d) && /chon loai tin dang/.test(norm(d.innerText)) && /quay lai/.test(norm(d.innerText)) && payButtons(d).length === 1)
+      .sort((a, b) => a.innerText.length - b.innerText.length)[0] || null;
+  const cardOf = (modal, title) => {
+    const leaves = [...modal.querySelectorAll("*")].filter((el) => !el.children.length && vis(el) && ["tin thuong", "tin vip", "tin vip dac biet", "tin uu tien"].includes(norm(el.textContent)));
+    const leaf = leaves.find((el) => norm(el.textContent) === title);
+    if (!leaf) return null;
+    let card = leaf;
+    while (card.parentElement && card.parentElement !== modal && leaves.filter((l) => card.parentElement.contains(l)).length === 1) card = card.parentElement;
+    const m = norm(card.innerText).match(/con\s*(\d+)\s*tin/);
+    return { el: card, left: m ? Number(m[1]) : 0 };
+  };
+  let modal = null;
+  let vip = null;
+  let normal = null;
+  for (let i = 0; i < 30 && !(vip || normal); i += 1) {
+    await sleep(500);
+    modal = findModal();
+    if (modal) { vip = cardOf(modal, "tin vip"); normal = cardOf(modal, "tin thuong"); }
+  }
+  if (!vip && !normal) return done(false, "no_modal", 'Bấm Thanh toán nhưng không hiện khung "Chọn loại tin đăng".', { id: target.id });
+  await sleep(1000);
+
+  // Chỉ dùng loại "Còn N tin". Loại ghi giá tiền/ngày thì KHÔNG chọn (sẽ trừ tiền thật)
+  let chosen = null;
+  let name = "";
+  if (data.otoListingType !== "thuong" && vip?.left > 0) { chosen = vip; name = "Tin VIP"; }
+  else if (normal?.left > 0) { chosen = normal; name = "Tin thường"; }
+  if (!chosen) return done(false, "quota", "Tài khoản oto.com.vn đã hết lượt tin (cả VIP và thường).", { id: target.id });
+  chosen.el.click();
+  step(`Chọn ${name} (còn ${chosen.left} tin)`);
+
+  // Chỉ thanh toán khi web ghi rõ là trừ lượt tin
+  const wantText = name === "Tin VIP" ? /tru \d+ tin vip/ : /tru \d+ tin thuong/;
+  let clear = false;
+  for (let i = 0; i < 20 && !clear; i += 1) {
+    await sleep(500);
+    modal = findModal() || modal;
+    clear = wantText.test(norm(modal.innerText));
+  }
+  if (!clear) return done(false, "unclear", `Khung thanh toán không ghi "trừ 1 ${name}" nên con không bấm, tránh trừ nhầm tiền.`, { id: target.id });
+  await sleep(1000);
+  const pay = payButtons(modal)[0];
+  if (!pay) return done(false, "no_submit", 'Không thấy nút "Thanh toán" trong khung.', { id: target.id });
+  setTimeout(() => pay.click(), 100); // trang có thể tải lại ngay sau khi bấm
+  step(`Bấm "Thanh toán" bằng ${name}`);
+  return done(true, "paid", "", { id: target.id, name });
 }
 
 // ==========================================================

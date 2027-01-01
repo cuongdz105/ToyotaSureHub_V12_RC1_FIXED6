@@ -114,6 +114,8 @@ Dùng: trang xe → chỉnh thông số/mô tả → **📤 Gửi cho tiện íc
 - Tự chọn Hãng/Dòng/Năm/Phiên bản (không khớp thì "Phiên bản khác"), màu, hộp số, nhiên liệu, kiểu dáng, số chỗ, km, giá, tiêu đề phụ, mô tả, tối đa 20 ảnh.
 - Chế độ tự đăng: bấm "Tiếp tục" → chọn **Tin thường** (hoặc VIP nếu chọn trong app) → "Thanh toán".
 
+- **v1.3.2**: oto.com.vn đưa tin vừa đăng vào mục **Thiếu phí**. Sau khi bấm "Thanh toán", tiện ích tự sang Quản lý tin rao → Thiếu phí → thanh toán nốt đúng tin đó bằng lượt VIP/thường còn lại (không bao giờ chọn loại trừ tiền).
+
 ### Facebook Marketplace (cùng bản 1.3.0)
 - Hồ sơ Chrome bật "🌐 Đăng tin web" phải đăng nhập Facebook.
 - Tự thêm ảnh (tối đa 20), chọn Loại xe, Năm, gõ Hãng/Mẫu xe/Số km/Giá (VNĐ), Kiểu thân xe, Tình trạng (Xuất sắc), Nhiên liệu, Hộp số, Mô tả (kèm dòng ODO km).
