@@ -1,9 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Outlet } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
+import { runAutoDelete } from "../services/soldCarCleanupService";
 
 function MainLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  // Tự xoá xe đã bán quá 30 ngày: lúc mở app và mỗi 6 giờ nếu để app mở
+  useEffect(() => {
+    void runAutoDelete();
+    const timer = setInterval(runAutoDelete, 6 * 60 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   return (
     <div className="app-layout">
