@@ -1,5 +1,5 @@
 import "./App.css";
-import { Routes, Route } from "react-router-dom";
+import { Navigate, Routes, Route } from "react-router-dom";
 
 import Dashboard from "./pages/Dashboard";
 import CarList from "./pages/CarList";
@@ -11,7 +11,6 @@ import Customers from "./pages/Customers";
 import AIHistory from "./pages/AIHistory";
 import MainLayout from "./layouts/MainLayout";
 import AIWorkspace from "./pages/AIWorkspace";
-import CampaignPage from "./pages/CampaignPage";
 import Report from "./pages/Report";
 import PurchaseLeads from "./pages/PurchaseLeads/PurchaseLeads";
 import PurchaseLeadNew from "./pages/PurchaseLeads/PurchaseLeadNew";
@@ -128,10 +127,10 @@ function App() {
           element={<AIWorkspace />}
         />
 
-        {/* Campaign */}
+        {/* Trang Campaign đã bỏ — link cũ chuyển về Hàng chờ */}
         <Route
           path="/campaign"
-          element={<CampaignPage />}
+          element={<Navigate to="/facebook/queue" replace />}
         />
 
         <Route

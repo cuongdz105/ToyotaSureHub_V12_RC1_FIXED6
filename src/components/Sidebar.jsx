@@ -20,8 +20,7 @@ const MENU = [
   {
     title: "Đăng bài",
     items: [
-      { to: "/facebook/queue", label: "Hàng chờ", showFailed: true, icon: "M4 6h11M4 12h11M4 18h7M18 9v6l4-3z" },
-      { to: "/campaign", also: ["/facebook/post"], label: "Chiến dịch", icon: "M4 10v4h4l9 5V5l-9 5zM20 10v4" },
+      { to: "/facebook/queue", also: ["/facebook/post"], label: "Hàng chờ", showFailed: true, icon: "M4 6h11M4 12h11M4 18h7M18 9v6l4-3z" },
       { to: "/content-library", label: "Thư viện bài mẫu", icon: "M5 4h5v16H5zM10 4h5v16h-5zM16 5h3l2 15h-3z" },
       { to: "/facebook/groups", label: "Nhóm Facebook", icon: "M9 5a3 3 0 1 0 0 6a3 3 0 0 0 0-6zM3 19c0-4 3-5 6-5s6 1 6 5M16 6a3 3 0 0 1 0 5M18 14c2 1 3 2 3 5" },
       { to: "/facebook/accounts", label: "Tài khoản đăng", icon: "M4 5h16v14H4zM9 9a2 2 0 1 0 0 4a2 2 0 0 0 0-4zM6 16h6M15 10h3M15 14h3" },
