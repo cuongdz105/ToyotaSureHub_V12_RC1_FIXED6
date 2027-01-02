@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { getStoreSnapshot, subscribe } from "../services/appDataStore";
+import { countFailedJobs } from "../services/queueCenterService";
 
 // "also": những trang con không có trong menu nhưng thuộc về mục này.
 const MENU = [
@@ -44,8 +45,8 @@ function isActive({ to, also = [] }, pathname) {
 
 function Sidebar({ isOpen, onClose }) {
   const { pathname } = useLocation();
-  const { queue } = useSyncExternalStore(subscribe, getStoreSnapshot, getStoreSnapshot);
-  const failedCount = queue.filter((job) => job.status === "failed").length;
+  const snapshot = useSyncExternalStore(subscribe, getStoreSnapshot, getStoreSnapshot);
+  const failedCount = countFailedJobs(snapshot);
 
   return (
     <aside className={`sidebar${isOpen ? " open" : ""}`}>

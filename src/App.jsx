@@ -19,6 +19,7 @@ import FacebookAccounts from "./pages/Facebook/FacebookAccounts";
 import FacebookGroups from "./pages/Facebook/FacebookGroups";
 import FacebookPostPreview from "./pages/Facebook/FacebookPostPreview";
 import FacebookPostingQueue from "./pages/Facebook/FacebookPostingQueue";
+import QueueCenter from "./pages/QueueCenter";
 import SupabaseCarTest from "./pages/SupabaseCarTest";
 
 // =======================================
@@ -178,8 +179,15 @@ function App() {
           element={<FacebookPostPreview />}
         />
 
+        {/* Hàng chờ: gom việc Facebook + web rao vặt */}
         <Route
           path="/facebook/queue"
+          element={<QueueCenter />}
+        />
+
+        {/* Trang Queue cũ: đăng tay từng bài, copy ảnh, dọn hàng chờ */}
+        <Route
+          path="/facebook/queue/dang-tay"
           element={<FacebookPostingQueue />}
         />
 
