@@ -21,7 +21,7 @@ const createCampaign = () => {
 
     return (
         <div style={{ padding: "30px" }}>
-            <h1>📣 Facebook Campaign</h1>
+            <h1>📣 Chiến dịch</h1>
 
           <div style={{ marginTop: "20px" }}>
     <input

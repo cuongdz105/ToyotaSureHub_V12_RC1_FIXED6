@@ -508,7 +508,7 @@ function FacebookAccounts() {
                     marginBottom: "6px",
                 }}
             >
-                👤 Facebook Accounts
+                👤 Tài khoản đăng
             </h1>
 
             <p

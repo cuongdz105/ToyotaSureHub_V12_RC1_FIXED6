@@ -1480,7 +1480,7 @@ function handleDownloadImage(image, job, index) {
                                 "5px",
                         }}
                     >
-                        📋 Facebook Posting Queue
+                        📋 Hàng chờ
                     </h1>
 
                     <p
