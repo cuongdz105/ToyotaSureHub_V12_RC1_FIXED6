@@ -1,5 +1,5 @@
 import "./App.css";
-import { Routes, Route } from "react-router-dom";
+import { Navigate, Routes, Route } from "react-router-dom";
 
 import Dashboard from "./pages/Dashboard";
 import CarList from "./pages/CarList";
@@ -11,7 +11,6 @@ import Customers from "./pages/Customers";
 import AIHistory from "./pages/AIHistory";
 import MainLayout from "./layouts/MainLayout";
 import AIWorkspace from "./pages/AIWorkspace";
-import CampaignPage from "./pages/CampaignPage";
 import Report from "./pages/Report";
 import PurchaseLeads from "./pages/PurchaseLeads/PurchaseLeads";
 import PurchaseLeadNew from "./pages/PurchaseLeads/PurchaseLeadNew";
@@ -20,6 +19,7 @@ import FacebookAccounts from "./pages/Facebook/FacebookAccounts";
 import FacebookGroups from "./pages/Facebook/FacebookGroups";
 import FacebookPostPreview from "./pages/Facebook/FacebookPostPreview";
 import FacebookPostingQueue from "./pages/Facebook/FacebookPostingQueue";
+import QueueCenter from "./pages/QueueCenter";
 import SupabaseCarTest from "./pages/SupabaseCarTest";
 
 // =======================================
@@ -128,10 +128,10 @@ function App() {
           element={<AIWorkspace />}
         />
 
-        {/* Campaign */}
+        {/* Trang Campaign đã bỏ — link cũ chuyển về Hàng chờ */}
         <Route
           path="/campaign"
-          element={<CampaignPage />}
+          element={<Navigate to="/facebook/queue" replace />}
         />
 
         <Route
@@ -179,8 +179,15 @@ function App() {
           element={<FacebookPostPreview />}
         />
 
+        {/* Hàng chờ: gom việc Facebook + web rao vặt */}
         <Route
           path="/facebook/queue"
+          element={<QueueCenter />}
+        />
+
+        {/* Trang Queue cũ: đăng tay từng bài, copy ảnh, dọn hàng chờ */}
+        <Route
+          path="/facebook/queue/dang-tay"
           element={<FacebookPostingQueue />}
         />
 

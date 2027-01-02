@@ -1086,7 +1086,7 @@ async function handleAddGroup() {
     <div className="content">
 
       <h1>
-        👥 Facebook Posting Center
+        👥 Nhóm Facebook
       </h1>
 
       <p>

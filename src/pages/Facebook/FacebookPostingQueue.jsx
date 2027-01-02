@@ -1446,6 +1446,24 @@ function handleDownloadImage(image, job, index) {
 
         <main className="content">
 
+            <button
+                type="button"
+                onClick={() => navigate("/facebook/queue")}
+                style={{
+                    minHeight: "44px",
+                    marginBottom: "12px",
+                    padding: "0 16px",
+                    border: "1px solid #c9d0da",
+                    borderRadius: "10px",
+                    background: "#fff",
+                    fontSize: "15px",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                }}
+            >
+                ← Về Hàng chờ
+            </button>
+
             {/* =================================
                 HEADER
             ================================= */}
@@ -1480,7 +1498,7 @@ function handleDownloadImage(image, job, index) {
                                 "5px",
                         }}
                     >
-                        📋 Facebook Posting Queue
+                        📋 Đăng tay Facebook
                     </h1>
 
                     <p

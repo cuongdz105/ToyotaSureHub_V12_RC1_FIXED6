@@ -6,6 +6,7 @@ const state = {
   groups: [],
   campaigns: [],
   queue: [],
+  siteListings: [],
   customers: [],
   aiHistory: [],
   initialized: false,
@@ -181,8 +182,9 @@ export async function initializeAppData() {
       fetchTable("facebook_queue", mapQueue),
       fetchTable("customers", mapCustomer),
       fetchTable("ai_history", mapAIHistory),
+      fetchTable("site_listings", (row) => row),
     ]);
-    const keys = ["cars", "accounts", "groups", "campaigns", "queue", "customers", "aiHistory"];
+    const keys = ["cars", "accounts", "groups", "campaigns", "queue", "customers", "aiHistory", "siteListings"];
     results.forEach((result, index) => {
       if (result.status === "fulfilled") state[keys[index]] = result.value;
       else console.error(`ToyotaSureHub: failed to load ${keys[index]}`, result.reason);
@@ -202,6 +204,7 @@ export function resetStore() {
   state.groups = [];
   state.campaigns = [];
   state.queue = [];
+  state.siteListings = [];
   state.customers = [];
   state.aiHistory = [];
   state.initialized = false;

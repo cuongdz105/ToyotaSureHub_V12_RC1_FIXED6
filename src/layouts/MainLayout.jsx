@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Outlet } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import { runAutoDelete } from "../services/soldCarCleanupService";
+import { syncQueues } from "../services/queueCenterService";
 
 function MainLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -11,6 +12,19 @@ function MainLayout() {
     void runAutoDelete();
     const timer = setInterval(runAutoDelete, 6 * 60 * 60 * 1000);
     return () => clearInterval(timer);
+  }, []);
+
+  // Tiện ích Chrome ghi kết quả thẳng lên Supabase → cứ 30 giây lấy phần mới về
+  useEffect(() => {
+    const tick = () => {
+      if (!document.hidden) void syncQueues();
+    };
+    const timer = setInterval(tick, 30000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, []);
 
   return (
